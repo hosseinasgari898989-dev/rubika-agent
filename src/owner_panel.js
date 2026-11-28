@@ -126,6 +126,9 @@ export function normalize(body) {
     kind, chat: typeof chat === "string" ? chat : "", mid: typeof m.message_id === "string" ? m.message_id : "",
     text: typeof m.text === "string" ? m.text.trim().slice(0, 3400) : "", button, types,
     time: typeof m.time === "number" && Number.isFinite(m.time) ? m.time : null,
+    sender: typeof m.sender_id === "string" ? m.sender_id : "",
+    replyTo: typeof m.reply_to_message_id === "string" ? m.reply_to_message_id : "",
+    hasFile: Boolean(m.file && typeof m.file === "object"),
     isGroupish: [u, m, u.chat].some((o) => bad(o, "is_group") || bad(o, "is_channel")),
     botAuthored: String(m.sender_type || u.sender_type || "").toLowerCase() === "bot"
       || [u, m].some((o) => bad(o, "is_bot") || bad(o, "is_self") || bad(o, "is_me")),
@@ -1018,6 +1021,8 @@ async function saveMobCaptionAndRefresh(ui, jobId, row, result, caption, {
 async function debugText(env) {
   let channelEvent = null;
   try { channelEvent = JSON.parse(await getState(env, "last_channel_event", "null")); } catch { /* ignore */ }
+  let groupEvent = null;
+  try { groupEvent = JSON.parse(await getState(env, "last_group_event", "null")); } catch { /* ignore */ }
   const lastError = clean(await getState(env, "last_error", "none"), 80) || "none";
   const readCounter = async (key) => {
     const value = Number(await getState(env, key, "0"));
@@ -1070,6 +1075,7 @@ async function debugText(env) {
     "button: " + (clean(event && event.button, 60) || "none"),
     "botAuthored: " + (event && event.botAuthored === true ? "true" : "false"),
     "last_channel_event: " + (channelEvent ? "`" + JSON.stringify(channelEvent) + "`" : "none"),
+    "last_group_event: " + (groupEvent ? "`" + JSON.stringify(groupEvent) + "`" : "none"),
   ].join("\n");
 }
 
@@ -1676,6 +1682,27 @@ async function recordChannelProbe(env, ev) {
     await setState(env, "last_channel_event", JSON.stringify(record));
   } catch { /* diagnostics only; never affect the panel */ }
 }
+async function recordGroupProbe(env, ev) {
+  try {
+    if (!ev || typeof ev.chat !== "string" || !ev.chat || isPrivateChat(ev) || ev.botAuthored) return;
+    const last = JSON.parse(await getState(env, "last_group_event", "null"));
+    if (last && typeof last.at === "string" && Date.now() - Date.parse(last.at) < 30000) return;
+    const owner = await getOwner(env);
+    await setState(env, "last_group_event", JSON.stringify({
+      at: new Date().toISOString(),
+      kind: clean(ev.kind, 16) || "unknown",
+      chat_id: String(ev.chat).replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64),
+      chat_first2: ev.chat.toLowerCase().slice(0, 2),
+      sender_first2: String(ev.sender || "").toLowerCase().slice(0, 2),
+      sender_tail: idTail(ev.sender),
+      sender_is_owner: Boolean(owner && ev.sender && safeEqual(owner, ev.sender)),
+      has_reply: Boolean(ev.replyTo),
+      has_file: ev.hasFile === true,
+      text_len: String(ev.text || "").length,
+      types: Array.isArray(ev.types) ? ev.types.slice(0, 4).map((v) => clean(v, 24)).filter(Boolean) : [],
+    }));
+  } catch { /* diagnostics only */ }
+}
 async function processEvent(env, selfFetch, origin, ev) {
   if (!ev) return;
   const timing = {
@@ -1689,6 +1716,7 @@ async function processEvent(env, selfFetch, origin, ev) {
   const receivedAt = Date.now();
   const timedEnv = withPanelTiming(env, timing);
   await recordChannelProbe(timedEnv, ev);
+  await recordGroupProbe(timedEnv, ev);
   if (ev.kind === "text" && !ev.botAuthored && isPrivateChat(ev) && /^\/claim\s+\S{1,128}\s*$/.test(ev.text)) {
     await tryClaim(timedEnv, ev);
     return;

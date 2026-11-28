@@ -6088,6 +6088,14 @@ const screenStatuses = ["queued", "processing", "sent", "failed", "uncertain", "
   assert.ok(result.entries.every((entry) => entry.result === "skipped"));
 }
 
+// Group events keep sender, reply and file flags for the group probe.
+{
+  const ev = panel.normalize({ update: { type: "NewMessage", chat_id: "g0testgroup", new_message: { message_id: "1", text: "hi", sender_id: "b0sender", sender_type: "User", reply_to_message_id: "5", file: { file_id: "f" }, time: 1 } } });
+  assert.equal(ev.sender, "b0sender");
+  assert.equal(ev.replyTo, "5");
+  assert.equal(ev.hasFile, true);
+}
+
 // The shared dispatch helper accepts the exact scheduled inputs and performs one safe attempt.
 {
   const originalFetch = globalThis.fetch;
