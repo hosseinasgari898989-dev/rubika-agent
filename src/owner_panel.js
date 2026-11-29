@@ -1074,6 +1074,8 @@ async function debugText(env) {
     "message_id_tail: " + String(event && event.message_id_tail || "none").slice(-4),
     "button: " + (clean(event && event.button, 60) || "none"),
     "botAuthored: " + (event && event.botAuthored === true ? "true" : "false"),
+    "sender_first2: " + clean(event && event.sender_first2, 4),
+    "sender_tail: " + clean(event && event.sender_tail, 8),
     "last_channel_event: " + (channelEvent ? "`" + JSON.stringify(channelEvent) + "`" : "none"),
     "last_group_event: " + (groupEvent ? "`" + JSON.stringify(groupEvent) + "`" : "none"),
   ].join("\n");
@@ -1766,6 +1768,8 @@ async function processEvent(env, selfFetch, origin, ev) {
       chat_tail: idTail(ev.chat),
       message_id_tail: idTail(ev.mid),
       button: clean(ev.button, 60),
+      sender_first2: String(ev.sender || "").toLowerCase().slice(0, 2),
+      sender_tail: idTail(ev.sender),
       botAuthored: ev.botAuthored === true,
     };
     timing.last_event_json = JSON.stringify(lastEvent);
