@@ -1,11 +1,11 @@
 {
-  "candidate_pool_count": 61,
-  "candidate_pool_size": 61,
-  "completed_at": "2026-11-29T16:33:13+00:00",
+  "candidate_pool_count": 62,
+  "candidate_pool_size": 62,
+  "completed_at": "2026-11-29T17:03:14+00:00",
   "discovered_candidate_count": 80,
   "duplicate_count": 0,
   "duplicate_within_report_count": 0,
-  "filter_eligible_count": 61,
+  "filter_eligible_count": 62,
   "filter_input_by_source": {
     "bendus.editz": 8,
     "fluxx841": 8,
@@ -19,34 +19,43 @@
     "smyxae": 8
   },
   "filter_rejected_by_reason": {
-    "required_keyword_missing": 19
+    "required_keyword_missing": 18
   },
   "filter_rejected_by_source": {
-    "fluxx841": 4,
+    "fluxx841": 3,
     "rickkzn_": 4,
     "sexter.aep": 5,
     "smyxae": 6
   },
-  "filter_rejected_count": 19,
-  "inserted_count": 0,
+  "filter_rejected_count": 18,
+  "inserted_count": 2,
   "invalid_count": 0,
   "mode": "metadata_only_no_download_no_publish",
   "queue_counts": {
     "failed": 9,
     "processing": 0,
-    "queued": 0,
+    "queued": 2,
     "sent": 138,
     "sent_today": 0,
     "skipped": 46,
     "uncertain": 0,
     "usage_day": "2026-11-29"
   },
-  "queue_status": "no_new_candidates",
-  "received_count": 0,
-  "report_generated_at": "2026-11-29T16:33:08.211434+00:00",
+  "queue_status": "enqueued",
+  "received_count": 2,
+  "report_generated_at": "2026-11-29T17:03:03.747620+00:00",
   "schema_version": 1,
-  "selected_external_ids": [],
-  "selected_source_distribution": {},
-  "selected_urls": [],
-  "skipped_existing_count": 61
+  "selected_external_ids": [
+    "7713537941267696918",
+    "7713639731661196562"
+  ],
+  "selected_source_distribution": {
+    "bendus.editz": 1,
+    "fluxx841": 1
+  },
+  "selected_urls": [
+    "https://www.tiktok.com/@bendus.editz/video/7713537941267696918",
+    "https://www.tiktok.com/@fluxx841/video/7713639731661196562"
+  ],
+  "skipped_existing_count": 60
 }
