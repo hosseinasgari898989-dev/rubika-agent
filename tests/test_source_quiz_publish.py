@@ -4,6 +4,7 @@ import unittest
 from unittest import mock
 
 from agent.source import quiz_publish as qp
+from agent.source import quiz_templates as qt
 
 UTC = dt.timezone.utc
 NOW = dt.datetime(2026, 12, 2, 10, 0, tzinfo=UTC)
@@ -147,6 +148,67 @@ class QuizPublishTests(unittest.TestCase):
             self.assertEqual(qp.daily_cap(), qp.MAX_CAP)
         with mock.patch.dict(os.environ, {qp.CAP_ENV: "abc"}):
             self.assertEqual(qp.daily_cap(), qp.DEFAULT_CAP)
+
+    # ---- explanation / Persian labels / age-based pruning ----
+
+    def test_ledger_pruned_by_age_not_count(self):
+        recent = (NOW - dt.timedelta(days=10)).isoformat()
+        stale = (NOW - dt.timedelta(days=60)).isoformat()
+        rows = [{"k": "r%d" % i, "t": recent} for i in range(1800)] + [{"k": "s", "t": stale}]
+        out = qp.prune_ledger(qp.clean_ledger({"sent": rows}), NOW)
+        self.assertEqual(len(out["sent"]), 1800)  # 1800 > old 800 cap, all still inside cooldown
+        self.assertNotIn("s", {r["k"] for r in out["sent"]})
+
+    def test_run_prunes_old_entries_on_save(self):
+        stale = (NOW - dt.timedelta(days=90)).isoformat()
+        report, fake, _ = self.run_it(ledger={"sent": [{"k": "old", "t": stale}]})
+        self.assertEqual(report["status"], "sent")
+        self.assertEqual(len(fake.saved["sent"]), 1)
+        self.assertNotEqual(fake.saved["sent"][0]["k"], "old")
+
+    def test_localize_chapter_species_scent_and_unknown(self):
+        self.assertEqual(qt.localize_option("debut", "Chapter 2"), "فصل ۲")
+        self.assertEqual(qt.localize_option("species", "Dinosaur"), "دایناسور (Dinosaur)")
+        self.assertEqual(qt.localize_option("scent", "Cotton candy"), "پنبه‌نبات (Cotton candy)")
+        self.assertEqual(qt.localize_option("species", "Smiling Critter"), "Smiling Critter")
+        self.assertEqual(qt.localize_option("voiced_by", "Ann"), "Ann")
+
+    def test_localize_keeps_key_and_distinct_options(self):
+        for d in qp.all_drafts(characters(), "seed"):
+            shown = qt.localize(d)
+            self.assertEqual(len(set(shown["options"])), 3)
+            self.assertEqual(shown["answer_index"], d["answer_index"])
+            self.assertEqual(qp.draft_key(d), qp.draft_key(d))  # original draft is untouched
+            self.assertNotIn("Chapter", " ".join(shown["options"]))
+
+    def test_explanation_is_persian_short_and_has_no_url(self):
+        for d in qp.all_drafts(characters(), "seed"):
+            text = qt.quiz_explanation(qt.localize(d))
+            self.assertLessEqual(len(text), 190)
+            self.assertNotIn("http", text)
+            self.assertIn("CC BY-SA", text)
+            self.assertIn(d["name"], text)
+        long_draft = {"kind": "voiced_by", "title": "T", "name": "N" * 300,
+                      "options": ["a", "b", "c"], "answer_index": 0}
+        self.assertLessEqual(len(qt.quiz_explanation(long_draft)), 190)
+        self.assertIn("CC BY-SA", qt.quiz_explanation(long_draft))
+
+    def test_send_poll_uses_persian_labels_and_explanation(self):
+        draft = {"kind": "debut", "title": "T", "name": "Nm", "url": "https://x/1",
+                 "question": "q", "options": ["Chapter 1", "Chapter 2", "Chapter 3"], "answer_index": 1}
+        posted = {}
+
+        class Bot:
+            def _post(self, method, payload):
+                posted.update(payload)
+                return {"ok": True}
+
+        with mock.patch("agent.brain.owner_notify._make_rubika_bot", lambda token: Bot()), \
+                mock.patch("agent.brain.owner_notify._rubika_ok", lambda raw: True):
+            self.assertTrue(qp.send_poll(draft, "c0X"))
+        self.assertEqual(posted["options"], ["فصل ۱", "فصل ۲", "فصل ۳"])
+        self.assertEqual(posted["correct_option_index"], 1)
+        self.assertNotIn("http", posted["explanation"])
 
 
 if __name__ == "__main__":

@@ -14,6 +14,33 @@ SPECS = (
 )
 _UNKNOWN = re.compile(r"^(unknown|n/?a|none|\?+)\b", re.IGNORECASE)
 _DIGITS = "۰۱۲۳۴۵۶۷۸۹"
+ATTRIBUTION = "ویکی Poppy Playtime · CC BY-SA"
+EXPLANATION_MAX = 190
+
+# Small, safe glossaries: only exact matches are translated; everything else stays English.
+_SPECIES_FA = {
+    "Dinosaur": "دایناسور", "Bear": "خرس", "Cat": "گربه", "Dog": "سگ", "Rabbit": "خرگوش",
+    "Spider": "عنکبوت", "Mouse": "موش", "Elephant": "فیل", "Bird": "پرنده", "Fox": "روباه",
+    "Frog": "قورباغه", "Octopus": "هشت‌پا", "Human": "انسان", "Doll": "عروسک", "Robot": "ربات",
+    "Monster": "هیولا", "Fish": "ماهی", "Crocodile": "تمساح", "Snake": "مار", "Penguin": "پنگوئن",
+    "Owl": "جغد", "Pig": "خوک", "Sheep": "گوسفند", "Cow": "گاو", "Horse": "اسب", "Lion": "شیر",
+    "Giraffe": "زرافه", "Bat": "خفاش", "Toy": "اسباب‌بازی", "Caterpillar": "کرم ابریشم",
+}
+_SCENT_FA = {
+    "Honey": "عسل", "Pine": "کاج", "Vanilla": "وانیل", "Strawberry": "توت‌فرنگی",
+    "Cotton candy": "پنبه‌نبات", "Chocolate": "شکلات", "Lavender": "اسطوخودوس", "Mint": "نعناع",
+    "Cinnamon": "دارچین", "Lemon": "لیمو", "Peach": "هلو", "Cherry": "گیلاس", "Apple": "سیب",
+    "Orange": "پرتقال", "Bubblegum": "آدامس", "Coconut": "نارگیل", "Blueberry": "بلوبری",
+    "Grape": "انگور", "Banana": "موز", "Popcorn": "ذرت بوداده", "Rose": "گل رز", "Jasmine": "یاس",
+}
+
+_FACTS = {
+    "debut": "اولین حضور «{name}» در {answer} بود.",
+    "species": "«{name}» از گونهٔ {answer} است.",
+    "voiced_by": "صداپیشهٔ «{name}»، {answer} است.",
+    "scent": "رایحهٔ «{name}»، {answer} است.",
+    "pendant": "آویزِ «{name}»، {answer} است.",
+}
 
 
 def plain(value: str) -> str:
@@ -40,8 +67,48 @@ def _norm(value: str) -> str:
     return re.sub(r"[^a-z0-9]+", "", value.casefold()).rstrip("s")
 
 
+_TABLES = {
+    "species": {_norm(k): v for k, v in _SPECIES_FA.items()},
+    "scent": {_norm(k): v for k, v in _SCENT_FA.items()},
+}
+
+
+def _digits(number: int) -> str:
+    return "".join(_DIGITS[int(ch)] for ch in str(number))
+
+
+def localize_option(kind: str, value: str) -> str:
+    """Persian display form of one option; unknown values are returned unchanged."""
+    if kind == "debut":
+        match = re.fullmatch(r"Chapter\s*(\d)", value)
+        return f"فصل {_digits(int(match.group(1)))}" if match else value
+    fa = _TABLES.get(kind, {}).get(_norm(value))
+    return f"{fa} ({value})" if fa else value
+
+
+def localize(draft: dict[str, Any]) -> dict[str, Any]:
+    """Copy of the draft with Persian option labels; the ledger key must use the ORIGINAL draft."""
+    options = [localize_option(draft["kind"], o) for o in draft["options"]]
+    if len(set(options)) != len(options):
+        options = list(draft["options"])
+    out = dict(draft)
+    out["options"] = options
+    return out
+
+
 def quiz_explanation(draft: dict[str, Any]) -> str:
-    return ("منبع: " + str(draft.get("url", "")) + " (CC BY-SA)")[:190]
+    """Short Persian explanation of the correct answer + attribution, no raw URL, <= 190 chars."""
+    try:
+        answer = draft["options"][draft["answer_index"]]
+    except (KeyError, IndexError, TypeError):
+        return ATTRIBUTION
+    name = str(draft.get("name") or draft.get("title") or "")
+    template = _FACTS.get(str(draft.get("kind")), "پاسخ درست: {answer}")
+    fact = template.format(name=name, answer=answer)
+    room = EXPLANATION_MAX - len(ATTRIBUTION) - 1
+    if len(fact) > room:
+        fact = fact[: room - 1].rstrip() + "…"
+    return fact + "\n" + ATTRIBUTION
 
 
 def build_drafts(characters: list[dict[str, Any]], count: int = 3, seed: str | None = None) -> list[dict[str, Any]]:
@@ -80,6 +147,7 @@ def build_drafts(characters: list[dict[str, Any]], count: int = 3, seed: str | N
             drafts.append({
                 "kind": kind,
                 "title": character["title"],
+                "name": name,
                 "url": character["url"],
                 "question": template.format(name=name),
                 "options": options,
@@ -87,10 +155,6 @@ def build_drafts(characters: list[dict[str, Any]], count: int = 3, seed: str | N
             })
             break
     return drafts[:count]
-
-
-def _digits(number: int) -> str:
-    return "".join(_DIGITS[int(ch)] for ch in str(number))
 
 
 def render_message(draft: dict[str, Any], number: int) -> str:
