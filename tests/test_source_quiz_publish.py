@@ -37,6 +37,15 @@ def base_env():
 
 
 class QuizPublishTests(unittest.TestCase):
+    def setUp(self):
+        # The real pinned TEST guid is a secret hash; use a fake test guid for these unit tests.
+        patcher = mock.patch(
+            "agent.brain.test_channel.is_test_channel_guid",
+            lambda value: value == "c0TESTTESTTEST",
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def run_it(self, ledger=None, sender=None, loader=None, pause=None, env=None, **kw):
         fake = FakeLedger(ledger)
         sent = []
