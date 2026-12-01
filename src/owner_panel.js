@@ -1660,7 +1660,7 @@ async function tryClaim(env, ev) {
 }
 
 const idTail = (value) => String(value ?? "").slice(-4);
-const CHANNEL_HASH_LABELS = { "83dc2fe315b4": "main", "0c939688dd55": "test" };
+const CHANNEL_HASH_LABELS = { "b7602acb9423": "main", "0c939688dd55": "test" };
 async function recordChannelProbe(env, ev) {
   try {
     if (!ev || typeof ev.chat !== "string" || !ev.chat) return;
@@ -1684,12 +1684,14 @@ async function recordChannelProbe(env, ev) {
     await setState(env, "last_channel_event", JSON.stringify(record));
   } catch { /* diagnostics only; never affect the panel */ }
 }
+async function rememberOwnerUser(env, ev){ try{ if(!ev||!ev.sender||!/^u0/i.test(ev.sender)) return; if((await getState(env,"owner_user_guid",""))!==ev.sender) await setState(env,"owner_user_guid",ev.sender);}catch{} }
 async function recordGroupProbe(env, ev) {
   try {
     if (!ev || typeof ev.chat !== "string" || !ev.chat || isPrivateChat(ev) || ev.botAuthored) return;
     const last = JSON.parse(await getState(env, "last_group_event", "null"));
     if (last && typeof last.at === "string" && Date.now() - Date.parse(last.at) < 30000) return;
     const owner = await getOwner(env);
+    const ownerUser = await getState(env, "owner_user_guid", "");
     await setState(env, "last_group_event", JSON.stringify({
       at: new Date().toISOString(),
       kind: clean(ev.kind, 16) || "unknown",
@@ -1697,7 +1699,7 @@ async function recordGroupProbe(env, ev) {
       chat_first2: ev.chat.toLowerCase().slice(0, 2),
       sender_first2: String(ev.sender || "").toLowerCase().slice(0, 2),
       sender_tail: idTail(ev.sender),
-      sender_is_owner: Boolean(owner && ev.sender && safeEqual(owner, ev.sender)),
+      sender_is_owner: Boolean(ev.sender && ((owner && safeEqual(owner, ev.sender)) || (ownerUser && safeEqual(ownerUser, ev.sender)))),
       has_reply: Boolean(ev.replyTo),
       has_file: ev.hasFile === true,
       text_len: String(ev.text || "").length,
@@ -1797,6 +1799,7 @@ async function processEvent(env, selfFetch, origin, ev) {
     const isOwner = actor.hasOwnerRole == null
       ? await hasOwnerRole(timedEnv, ev.chat, owner)
       : actor.hasOwnerRole;
+    if (isPrivateChat(ev) && isOwner === true) await rememberOwnerUser(timedEnv, ev);
     if ((sensitiveCallback || sensitiveText) && !isOwner) {
       try {
         await rubika(timedEnv, "sendMessage", {

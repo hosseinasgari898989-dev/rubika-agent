@@ -6096,6 +6096,48 @@ const screenStatuses = ["queued", "processing", "sent", "failed", "uncertain", "
   assert.equal(ev.hasFile, true);
 }
 
+// The Worker remembers an owner's private sender GUID and uses it for group-probe ownership.
+{
+  await withMockRubikaFetch(async () => {
+    const state = panelEnv();
+    state.DB.ownerChat = "b0actualowner";
+    const secret = await panel.hookSecret(state);
+    const privateResponse = await postPanelUpdate(state, {
+      update: { type: "NewMessage", chat_id: "b0actualowner", new_message: {
+        message_id: "owner-guid-private-event",
+        chat_id: "b0actualowner",
+        text: "سلام",
+        sender_id: "u0actualowner",
+        sender_type: "User",
+        time: 1,
+      } },
+    }, secret);
+    assert.equal(privateResponse.status, 200);
+    assert.equal(state.DB.state.get("owner_user_guid"), "u0actualowner");
+
+    const recordGroupEvent = async (sender, messageId) => {
+      state.DB.state.delete("last_group_event");
+      const response = await postPanelUpdate(state, {
+        update: { type: "NewMessage", chat_id: "g0testgroup", new_message: {
+          message_id: messageId,
+          chat_id: "g0testgroup",
+          text: "group event",
+          sender_id: sender,
+          sender_type: "User",
+          time: 1,
+        } },
+      }, secret);
+      assert.equal(response.status, 200);
+      return JSON.parse(state.DB.state.get("last_group_event"));
+    };
+
+    const ownerEvent = await recordGroupEvent("u0actualowner", "group-owner-guid");
+    assert.equal(ownerEvent.sender_is_owner, true);
+    const otherEvent = await recordGroupEvent("u0differentuser", "group-other-guid");
+    assert.equal(otherEvent.sender_is_owner, false);
+  });
+}
+
 // The shared dispatch helper accepts the exact scheduled inputs and performs one safe attempt.
 {
   const originalFetch = globalThis.fetch;
