@@ -3,6 +3,7 @@
 Fail-closed: needs the source-quiz gate, the MAIN destination, an unpaused bot and a readable
 MEGA ledger. One quiz per run; daily cap and minimum gap come from the ledger; repeats are
 blocked for COOLDOWN_DAYS. --test posts to the pinned TEST channel and never touches the ledger.
+The ledger is pruned by AGE (entries older than the cooldown + 1 day), not by a fixed count.
 """
 from __future__ import annotations
 
@@ -24,7 +25,8 @@ DEFAULT_CAP = 16
 MAX_CAP = 40
 MIN_GAP_MINUTES = 35
 COOLDOWN_DAYS = 45
-KEEP_ENTRIES = 800
+PRUNE_EXTRA_DAYS = 1
+HARD_MAX_ENTRIES = 5000  # safety net only; normal pruning is by age
 LEDGER_DIR = "source"
 LEDGER_PREFIX = "quiz_ledger-"
 
@@ -39,6 +41,7 @@ def daily_cap() -> int:
 
 
 def draft_key(draft: dict[str, Any]) -> str:
+    """Key of the ORIGINAL (English) draft; never call it on a localized copy."""
     answer = draft["options"][draft["answer_index"]]
     text = "|".join((draft["title"], draft["kind"], answer))
     return hashlib.sha1(text.encode("utf-8")).hexdigest()[:16]
@@ -73,7 +76,7 @@ def all_drafts(characters: list[dict[str, Any]], seed: str) -> list[dict[str, An
             rng.shuffle(options)
             name = quiz_templates._answer(character["fields"], "Full Name") or character["title"]
             drafts.append({
-                "kind": kind, "title": character["title"], "url": character["url"],
+                "kind": kind, "title": character["title"], "name": name, "url": character["url"],
                 "question": template.format(name=name), "options": options,
                 "answer_index": options.index(answer),
             })
@@ -96,7 +99,15 @@ def clean_ledger(raw: Any) -> dict[str, Any]:
             except ValueError:
                 continue
             sent.append({"k": row["k"][:32], "t": row["t"][:40]})
-    return {"sent": sent[-KEEP_ENTRIES:]}
+    return {"sent": sent[-HARD_MAX_ENTRIES:]}
+
+
+def prune_ledger(ledger: dict[str, Any], now: dt.datetime,
+                 cooldown_days: int = COOLDOWN_DAYS) -> dict[str, Any]:
+    """Keep only entries newer than cooldown + 1 day (older ones can no longer block anything)."""
+    keep_for = dt.timedelta(days=cooldown_days + PRUNE_EXTRA_DAYS)
+    sent = [row for row in ledger.get("sent", []) if now - _parse(row["t"]) < keep_for]
+    return {"sent": sent[-HARD_MAX_ENTRIES:]}
 
 
 def limit_reason(ledger: dict[str, Any], now: dt.datetime, cap: int,
@@ -185,11 +196,12 @@ def _default_characters() -> list[dict[str, Any]]:
 
 def send_poll(draft: dict[str, Any], chat_id: str) -> bool:
     from agent.brain import owner_notify
+    shown = quiz_templates.localize(draft)  # Persian labels for display only
     bot = owner_notify._make_rubika_bot(os.getenv("RUBIKA_TOKEN", "").strip())
     raw = bot._post("sendPoll", {
-        "chat_id": chat_id, "question": draft["question"], "options": draft["options"],
-        "type": "Quiz", "correct_option_index": draft["answer_index"],
-        "explanation": quiz_templates.quiz_explanation(draft), "is_anonymous": True,
+        "chat_id": chat_id, "question": shown["question"], "options": shown["options"],
+        "type": "Quiz", "correct_option_index": shown["answer_index"],
+        "explanation": quiz_templates.quiz_explanation(shown), "is_anonymous": True,
     })
     return bool(owner_notify._rubika_ok(raw))
 
@@ -244,7 +256,7 @@ def run(*, test: bool = False, now: dt.datetime | None = None, ledger_io: Any = 
     }
     if not test:
         ledger["sent"].append({"k": draft_key(draft), "t": now.isoformat(timespec="seconds")})
-        ledger["sent"] = ledger["sent"][-KEEP_ENTRIES:]
+        ledger = prune_ledger(ledger, now)
         try:
             io.save(ledger, old_names, now)
         except Exception as exc:
