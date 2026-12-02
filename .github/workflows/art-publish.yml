@@ -1,0 +1,55 @@
+name: Art publish
+
+on:
+  schedule:
+    # One approved member art per run, hourly 05:23-20:23 UTC (08:53-23:53 Tehran); the real daily cap is checked in the Worker.
+    - cron: "23 5-20 * * *"
+  workflow_dispatch:
+    inputs:
+      force_test_channel:
+        description: "Send one approved art to the TEST channel (it stays in the queue, gate not required)"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rubika-agent-art-publish
+  cancel-in-progress: false
+
+jobs:
+  publish-art:
+    # Closed gate = job skipped (no cost). Manual TEST runs do not need the gate.
+    if: ${{ vars.RUBIKA_AGENT_ART_MAIN_CHANNEL_GATE == 'open' || inputs.force_test_channel == true }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      AGENT_API_BASE_URL: https://rubika-agent.h98609294.workers.dev
+      AGENT_API_TOKEN: ${{ secrets.AGENT_API_TOKEN }}
+      RUBIKA_TOKEN: ${{ secrets.RUBIKA_TOKEN }}
+      RUBIKA_CHANNEL_GUID: ${{ secrets.RUBIKA_CHANNEL_GUID }}
+      RUBIKA_MAIN_CHANNEL_GUID: ${{ secrets.RUBIKA_MAIN_CHANNEL_GUID }}
+      RUBIKA_OWNER_CHAT_ID: ${{ secrets.RUBIKA_OWNER_CHAT_ID }}
+      RUBIKA_AGENT_ART_MAIN_CHANNEL_GATE: ${{ vars.RUBIKA_AGENT_ART_MAIN_CHANNEL_GATE || '' }}
+      RUBIKA_AGENT_ART_DAILY_CAP: ${{ vars.RUBIKA_AGENT_ART_DAILY_CAP || '' }}
+    steps:
+      - name: Check out the automation code
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Publish at most one approved art
+        run: |
+          if [[ "${{ inputs.force_test_channel }}" == "true" ]]; then
+            python -m agent.source.art_publish --test
+          else
+            python -m agent.source.art_publish
+          fi
