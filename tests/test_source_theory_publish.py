@@ -41,7 +41,7 @@ class TextTests(unittest.TestCase):
         self.assertFalse(tt.valid_body(GOOD_FA + " https://evil.example"))
         self.assertFalse(tt.valid_body("کوتاه"))
         self.assertFalse(tt.valid_body(GOOD_FA * 6))
-        self.assertFalse(tt.valid_body(GOOD_FA * 4))  # above the 380-char cap
+        self.assertFalse(tt.valid_body(GOOD_FA * 5))  # above the 450-char cap
         self.assertFalse(tt.valid_body(GOOD_FA + " @someone"))
 
     def test_write_post_falls_back_to_second_provider(self):
@@ -58,13 +58,13 @@ class TextTests(unittest.TestCase):
         self.assertIsNone(tt.write_post(items()[0], {}, lambda c, p: GOOD_FA))
 
     def test_prompt_forbids_invention(self):
-        for needle in ("هیچ جملهٔ اضافه", "تعیین نکن", "حداکثر ۳۰۰"):
+        for needle in ("هیچ نتیجه‌گیری", "تعیین نکن", "حداکثر ۴۰۰", "فرنچایزهای دیگر"):
             self.assertIn(needle, tt.SYSTEM_PROMPT)
 
     def test_render_post_has_attribution_handle_and_label(self):
         theory = tt.render_post(items()[1], GOOD_FA)
         trivia = tt.render_post(items()[0], GOOD_FA)
-        self.assertIn("تئوری هواداران", theory)
+        self.assertIn("تئوری", theory)
         self.assertIn("نکته", trivia)
         for text in (theory, trivia):
             self.assertIn("CC BY-SA", text)
@@ -73,24 +73,157 @@ class TextTests(unittest.TestCase):
 
 
 class WikiTextTests(unittest.TestCase):
-    def test_section_items_reads_theories_and_trivia_only(self):
+    INTRO = "There are multiple theories surrounding the character and why he matters in the game."
+    A = ("Firstly, that he is actually the Player. This is partly because he openly expresses concern for the "
+         "children and partly because his fate is not made clear.<sup>[1]</sup> He is mentioned in every chapter.")
+    B = ("The second theory is the opposite: that he was the Prototype, because of his anger toward the other "
+         "employees.<ul><li>This theory was disproven by the documents, which show him writing letters after the "
+         "Prototype had been created, and showing care toward his fellow employees and subordinates.</li></ul>")
+
+    def test_theory_texts_nested_items_become_separate_theories(self):
+        long_tail = " Filler sentence about the factory. " * 30  # makes the top item exceed the full-text cap
+        markup = f"<ul><li>{self.INTRO} Extra words so the own text is long enough to count as an item here.<ul><li>{self.A}</li><li>{self.B}</li></ul>{long_tail}</li></ul>"
+        got = wt.theory_texts(markup)
+        self.assertTrue(any(t.startswith("Firstly, that he is actually the Player") for t in got))
+        self.assertTrue(any("disproven by the documents" in t for t in got))
+        self.assertTrue(all("[1]" not in t for t in got))
+        self.assertTrue(all(len(t) >= wt.MIN_CHARS for t in got))
+
+    def test_short_parent_is_one_item_with_its_children(self):
+        markup = f"<ul><li>{self.B}</li></ul>"
+        got = wt.theory_texts(markup)
+        self.assertEqual(len(got), 1)
+        self.assertIn("disproven by the documents", got[0])
+
+    def test_section_items_reads_theorizing_not_trivia(self):
         sections = {"parse": {"sections": [{"line": "Appearances", "index": "1"},
                                            {"line": "Trivia", "index": "2"},
-                                           {"line": "<span>Theories</span>", "index": "3"}]}}
-        long_a = "The Prototype was first seen behind a glass wall in the factory hall.<sup>[1]</sup>"
-        long_b = "Some fans believe the mark on the door means the room was sealed long ago."
-        bodies = {"2": {"parse": {"text": {"*": f"<ul><li>{long_a}</li><li>short</li></ul>"}}},
-                  "3": {"parse": {"text": {"*": f"<ul><li>{long_b}</li><li>{long_b}</li></ul>"}}}}
+                                           {"line": "<span>Theorizing</span>", "index": "3"}]}}
+        bodies = {"2": {"parse": {"text": {"*": f"<ul><li>{self.A}</li></ul>"}}},
+                  "3": {"parse": {"text": {"*": f"<ul><li>{self.A}</li><li>{self.A}</li><li>short</li></ul>"}}}}
+        asked = []
 
         def fake_get(params, timeout=30):
             if params.get("prop") == "sections":
                 return 200, sections
+            asked.append(params["section"])
             return 200, bodies[params["section"]]
         with mock.patch.object(wt, "_get", fake_get):
-            got = wt.section_items("Prototype")
-        self.assertEqual([g["kind"] for g in got], ["trivia", "theory"])
+            got = wt.section_items("Rich")
+        self.assertEqual(asked, ["3"])  # Trivia section is never fetched
+        self.assertEqual([g["kind"] for g in got], ["theory"])  # duplicate and short items dropped
         self.assertNotIn("[1]", got[0]["text"])
-        self.assertEqual(len(got), 2)  # duplicate and too-short bullets dropped
+
+
+class LoreKindsTests(unittest.TestCase):
+    P1 = "He was built in the toy factory long ago and later became one of the first experiments of the company. " * 2
+    P2 = "After the experiment he was moved to the hidden labs where the staff studied his behavior every day. " * 2
+    P3 = "Later he escaped during the incident and hid in the vents for many years until the player arrived. " * 2
+
+    def html(self):
+        return (f"<h2>History</h2><p>{self.P1}</p><p>{self.P2}</p>"
+                f"<h3>Chapter 2: Fly in a Web</h3><p>{self.P3}</p><p>tiny</p>")
+
+    def test_paragraph_chunks_split_on_subheadings(self):
+        chunks = wt.paragraph_chunks(self.html())
+        self.assertEqual([c[0] for c in chunks], ["", "Chapter 2: Fly in a Web"])
+        self.assertTrue(all(len(c[1]) >= wt.MIN_CHUNK for c in chunks))
+        self.assertNotIn("tiny", chunks[1][1])
+
+    def test_long_paragraph_run_is_split_into_several_chunks(self):
+        para = "A fairly long sentence about the factory and its workers and their daily routines there. " * 8
+        chunks = wt.paragraph_chunks("".join(f"<p>{para}</p>" for _ in range(5)))
+        self.assertGreaterEqual(len(chunks), 3)
+        self.assertTrue(all(len(c[1]) <= wt.MAX_FULL_CHARS for c in chunks))
+
+    def test_section_items_story_plot_and_levels(self):
+        sections = {"parse": {"sections": [
+            {"line": "History", "index": "3", "level": "2"},
+            {"line": "Backstory", "index": "4", "level": "3"},
+            {"line": "Plot", "index": "6", "level": "2"},
+            {"line": "Walkthrough", "index": "7", "level": "2"}]}}
+        asked = []
+
+        def fake_get(params, timeout=30):
+            if params.get("prop") == "sections":
+                return 200, sections
+            asked.append(params["section"])
+            return 200, {"parse": {"text": {"*": self.html()}}}
+        with mock.patch.object(wt, "_get", fake_get):
+            got = wt.section_items("Bunzo Bunny")
+        self.assertEqual(asked, ["3", "6"])  # sub-section Backstory and Walkthrough never fetched
+        self.assertEqual({g["kind"] for g in got}, {"story", "plot"})
+        self.assertTrue(any(g["part"] == "Chapter 2: Fly in a Web" for g in got))
+
+    def test_top_level_backstory_used_only_when_no_history(self):
+        sections = {"parse": {"sections": [{"line": "History", "index": "1", "level": "2"},
+                                           {"line": "Backstory", "index": "2", "level": "2"}]}}
+        asked = []
+
+        def fake_get(params, timeout=30):
+            if params.get("prop") == "sections":
+                return 200, sections
+            asked.append(params["section"])
+            return 200, {"parse": {"text": {"*": self.html()}}}
+        with mock.patch.object(wt, "_get", fake_get):
+            wt.section_items("X")
+        self.assertEqual(asked, ["1"])
+
+    def test_load_text_items_mixes_people_and_chapters(self):
+        seen = []
+
+        def fake_items(title):
+            seen.append(title)
+            return [{"title": title, "url": "u", "kind": "story", "text": "t" * 200, "part": ""}]
+        with mock.patch.object(wt, "category_titles", lambda limit=60: ["Bunzo Bunny", "Experiments", "DogDay"]), \
+                mock.patch.object(wt, "_members", lambda cat, limit=60: (
+                    ["DogDay", "Experiment Notes", "Boxy Boo"] if cat == "Experiments"
+                    else ["Chapter 1: A Tight Squeeze", "Chapter 2: Fly in a Web", "Chapters", "Fan Chapter"])), \
+                mock.patch.object(wt, "section_items", fake_items):
+            got = wt.load_text_items("seed", sleep_seconds=0)
+        self.assertEqual(len(got), len(set(seen)))
+        self.assertIn("Boxy Boo", seen)
+        self.assertNotIn("Experiments", seen)
+        self.assertNotIn("Experiment Notes", seen)
+        self.assertNotIn("Fan Chapter", seen)
+        self.assertTrue(any(s.startswith("Chapter 1") for s in seen))
+
+    def test_prompt_and_limits_per_kind(self):
+        self.assertIn("تئوری", tt.PROMPTS["theory"])
+        self.assertIn("حداکثر ۴۰۰", tt.PROMPTS["theory"])
+        self.assertIn("تاریخچهٔ", tt.PROMPTS["story"])
+        self.assertIn("خلاصهٔ داستان", tt.PROMPTS["plot"])
+        for kind in tt.PROMPTS:
+            self.assertIn("تعیین نکن", tt.PROMPTS[kind])
+            self.assertIn("فرنچایزهای دیگر", tt.PROMPTS[kind])
+        long_fa = GOOD_FA * 5  # 535 chars
+        self.assertFalse(tt.valid_body(long_fa, "theory"))
+        self.assertTrue(tt.valid_body(long_fa, "story"))
+        self.assertFalse(tt.valid_body(GOOD_FA * 7, "plot"))
+
+    def test_write_post_uses_kind_prompt_and_part(self):
+        captured = {}
+
+        def fake_chat(config, prompt, timeout=45, system_prompt=None):
+            captured.setdefault("prompts", []).append((prompt, system_prompt))
+            return GOOD_FA
+        item = {"title": "Bunzo Bunny", "url": "u", "kind": "story", "text": "x" * 200, "part": "Chapter 2"}
+        with mock.patch.object(tt, "_chat", fake_chat):
+            self.assertEqual(tt.write_post(item, KEYS), GOOD_FA)
+        prompt, system = captured["prompts"][0]
+        self.assertIn("زیربخش: Chapter 2", prompt)
+        self.assertEqual(system, tt.STORY_PROMPT)
+
+    def test_render_labels_and_spoiler_tag(self):
+        base = {"title": "T", "url": "u", "text": "t", "part": ""}
+        story = tt.render_post({**base, "kind": "story"}, GOOD_FA)
+        plot = tt.render_post({**base, "kind": "plot"}, GOOD_FA)
+        theory = tt.render_post({**base, "kind": "theory"}, GOOD_FA)
+        self.assertIn("📖 داستان", story)
+        self.assertIn("🎬 خلاصهٔ فصل", plot)
+        self.assertIn("⚠️ اسپویلر", story)
+        self.assertIn("⚠️ اسپویلر", plot)
+        self.assertNotIn("اسپویلر", theory)
 
 
 class PublishTests(unittest.TestCase):
