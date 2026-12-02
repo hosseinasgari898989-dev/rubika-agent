@@ -2,11 +2,17 @@
 // to the unchanged worker in index.js. Any failure here falls back to the normal behaviour.
 import base from "./index.js";
 import { handleArtEvent } from "./art_intake.js";
+import { handleArtApi } from "./art_api.js";
 
 export default {
   async fetch(request, env, ctx) {
     try {
-      if (request.method === "POST" && new URL(request.url).pathname.startsWith("/panel/hook/")) {
+      const pathname = new URL(request.url).pathname;
+      if (pathname.startsWith("/api/art/")) {
+        const apiResponse = await handleArtApi(request, env);
+        if (apiResponse) return apiResponse;
+      }
+      if (request.method === "POST" && pathname.startsWith("/panel/hook/")) {
         if (await handleArtEvent(env, ctx, request)) {
           return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "content-type": "application/json" } });
         }

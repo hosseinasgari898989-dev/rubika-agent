@@ -8,6 +8,8 @@ const RUBIKA_API = "https://botapi.rubika.ir/v3";
 const MAX_PENDING = 3;
 const DAILY_CAP = 5;
 const MIN_GAP_MS = 15000;
+const MAX_PER_MINUTE = 8;
+const MUTE_MS = 30 * 60000;
 const REQUEST_NOTIFY_GAP_MS = 24 * 60 * 60 * 1000;
 const REQUEST_NOTIFY_DAILY = 15;
 const nowIso = () => new Date().toISOString();
@@ -15,13 +17,26 @@ const dayStartIso = () => nowIso().slice(0, 10) + "T00:00:00.000Z";
 const kb = (rows) => ({ rows: rows.map((r) => ({ buttons: r.map(([t, id]) => ({ id, type: "Simple", button_text: t })) })) });
 
 let tablesReady = false;
-async function ensureTables(env) {
+export async function ensureTables(env) {
   if (tablesReady) return;
   await env.DB.batch([
     env.DB.prepare("CREATE TABLE IF NOT EXISTS art_members (id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id TEXT NOT NULL UNIQUE, user_guid TEXT, username TEXT, display TEXT, quota INTEGER NOT NULL DEFAULT 0, blocked INTEGER NOT NULL DEFAULT 0, last_request_at TEXT, last_submit_at TEXT, identity_checked_at TEXT, created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS art_submissions (id INTEGER PRIMARY KEY AUTOINCREMENT, member_id INTEGER NOT NULL, chat_id TEXT NOT NULL, message_id TEXT NOT NULL, file_id TEXT NOT NULL, file_name TEXT, status TEXT NOT NULL DEFAULT 'pending', owner_mid TEXT, created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')), decided_at TEXT, UNIQUE(chat_id, message_id))"),
     env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_art_sub_status ON art_submissions(status, created_at)"),
   ]);
+  for (const alter of [
+    "ALTER TABLE art_submissions ADD COLUMN fwd_mid TEXT",
+    "ALTER TABLE art_submissions ADD COLUMN no_credit INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE art_submissions ADD COLUMN claimed_at TEXT",
+    "ALTER TABLE art_submissions ADD COLUMN published_at TEXT",
+    "ALTER TABLE art_submissions ADD COLUMN tries INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE art_members ADD COLUMN win_start INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE art_members ADD COLUMN win_count INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE art_members ADD COLUMN muted_until INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE art_members ADD COLUMN mute_count INTEGER NOT NULL DEFAULT 0",
+  ]) {
+    try { await env.DB.prepare(alter).run(); } catch { /* column already exists */ }
+  }
   tablesReady = true;
 }
 
@@ -105,6 +120,19 @@ async function notifyOwnerRequest(env, ownerChat, member) {
 async function handleMember(env, ev, file, ownerChat) {
   const member = await memberFor(env, ev.chat, ev.sender);
   if (!member || Number(member.blocked) === 1) return;
+  const nowMs = Date.now();
+  if (Number(member.muted_until) > nowMs) return;
+  const sameWindow = nowMs - Number(member.win_start) < 60000;
+  const count = (sameWindow ? Number(member.win_count) : 0) + 1;
+  if (count > MAX_PER_MINUTE) {
+    const mutes = Number(member.mute_count) + 1;
+    await env.DB.prepare("UPDATE art_members SET win_start = ?, win_count = 0, muted_until = ?, mute_count = ?, blocked = ? WHERE id = ?")
+      .bind(nowMs, nowMs + MUTE_MS, mutes, mutes >= 3 ? 1 : 0, member.id).run();
+    if (mutes >= 3) { if (ownerChat) await say(env, ownerChat, "⛔ " + memberLabel(member) + " به‌خاطر اسپم خودکار مسدود شد (برای برداشتن: /رفع_مسدود)."); }
+    else await say(env, ev.chat, "خیلی سریع پیام دادی؛ ۳۰ دقیقه صبر کن.");
+    return;
+  }
+  await env.DB.prepare("UPDATE art_members SET win_start = ?, win_count = ? WHERE id = ?").bind(sameWindow ? Number(member.win_start) : nowMs, count, member.id).run();
   const word = ev.text.split(/\s+/)[0].toLowerCase();
   if (!file) {
     if (["/راهنما", "/start", "/help", "راهنما"].includes(word)) { await say(env, ev.chat, MEMBER_HELP); return; }
@@ -131,18 +159,20 @@ async function handleMember(env, ev, file, ownerChat) {
   await say(env, ev.chat, "✅ آرتت دریافت شد و برای بررسی مالک رفت.\nسهمیهٔ باقی‌مانده: " + (Number(member.quota) - 1));
   if (!ownerChat) return;
   const caption = "🎨 آرت جدید از " + memberLabel(member) + "\nشمارهٔ ارسال: " + row.id;
-  const keypad = kb([[["✅ تأیید", "art_ok_" + row.id], ["❌ رد", "art_no_" + row.id]], [["⛔ مسدود کردن عضو", "art_b_" + member.id]]]);
+  const keypad = kb([[["✅ تأیید", "art_ok_" + row.id], ["❌ رد", "art_no_" + row.id]], [["✅ تأیید بدون نام", "art_nc_" + row.id]], [["⛔ مسدود کردن عضو", "art_b_" + member.id]]]);
   // 1) try resending the received file with the buttons attached
   const sent = await rb(env, "sendFile", { chat_id: ownerChat, file_id: file.id, text: caption, inline_keypad: keypad, disable_notification: false, chat_keypad_type: "None" });
   let mid = sent.ok && sent.data && sent.data.data ? sent.data.data.message_id : null;
   // 2) fallback: forward the member's original message, then send the buttons as a separate message
+  let fwd = null;
   if (!mid) {
-    const fwd = ev.mid ? await rb(env, "forwardMessage", { from_chat_id: ev.chat, message_id: ev.mid, to_chat_id: ownerChat, disable_notification: false }) : { ok: false, data: null };
+    fwd = ev.mid ? await rb(env, "forwardMessage", { from_chat_id: ev.chat, message_id: ev.mid, to_chat_id: ownerChat, disable_notification: false }) : { ok: false, data: null };
     const ctl = await say(env, ownerChat, caption + (fwd.ok ? "" : "\n⚠️ خود عکس نرسید (" + String((sent.data && sent.data.status_det) || (fwd.data && fwd.data.status_det) || "?").slice(0, 60) + ")"), keypad);
     mid = ctl.ok && ctl.data && ctl.data.data ? ctl.data.data.message_id : null;
     if (!mid) { await say(env, ownerChat, "⚠️ پیش‌نمایش ارسال #" + row.id + " نرسید؛ با /لیست_ارسال بررسی کن."); return; }
   }
-  await env.DB.prepare("UPDATE art_submissions SET owner_mid = ? WHERE id = ?").bind(String(mid), row.id).run();
+  const fwdMid = fwd && fwd.ok && fwd.data && fwd.data.data && fwd.data.data.new_message_id ? String(fwd.data.data.new_message_id) : null;
+  await env.DB.prepare("UPDATE art_submissions SET owner_mid = ?, fwd_mid = ? WHERE id = ?").bind(String(mid), fwdMid, row.id).run();
 }
 
 async function resolveMember(env, target) {
@@ -151,13 +181,14 @@ async function resolveMember(env, target) {
   return env.DB.prepare("SELECT * FROM art_members WHERE last_request_at IS NOT NULL ORDER BY last_request_at DESC LIMIT 1").first();
 }
 
-async function decide(env, ownerChat, id, approve) {
+async function decide(env, ownerChat, id, approve, noCredit = false) {
   const status = approve ? "approved" : "rejected";
-  const row = await env.DB.prepare("UPDATE art_submissions SET status = ?, decided_at = ? WHERE id = ? AND status = 'pending' RETURNING member_id, chat_id")
-    .bind(status, nowIso(), id).first();
+  const row = await env.DB.prepare("UPDATE art_submissions SET status = ?, decided_at = ?, no_credit = ? WHERE id = ? AND status = 'pending' RETURNING member_id, chat_id, owner_mid, fwd_mid")
+    .bind(status, nowIso(), noCredit ? 1 : 0, id).first();
   if (!row) { await say(env, ownerChat, "این ارسال قبلاً تعیین تکلیف شده یا پیدا نشد."); return; }
+  for (const old of [row.owner_mid, row.fwd_mid]) if (old) await rb(env, "deleteMessage", { chat_id: ownerChat, message_id: old });
   if (approve) {
-    await say(env, ownerChat, "✅ ارسال #" + id + " تأیید شد و در صف انتشار قرار گرفت.");
+    await say(env, ownerChat, "✅ ارسال #" + id + (noCredit ? " (بدون نام)" : "") + " تأیید شد و در صف انتشار قرار گرفت.");
     await say(env, row.chat_id, "✅ آرتت تأیید شد و به‌زودی با نام تو در کانال منتشر می‌شود.");
   } else {
     await env.DB.prepare("UPDATE art_members SET quota = MIN(?, quota + 1) WHERE id = ?").bind(MAX_QUOTA, row.member_id).run();
@@ -168,9 +199,9 @@ async function decide(env, ownerChat, id, approve) {
 
 async function handleOwner(env, ev, ownerChat) {
   const chat = ev.chat;
-  const m = /^art_(g|b|ok|no)_(\d{1,9})(?:_(\d{1,3}))?$/.exec(ev.button || "");
+  const m = /^art_(g|b|ok|no|nc)_(\d{1,9})(?:_(\d{1,3}))?$/.exec(ev.button || "");
   if (m) {
-    if (m[1] === "ok" || m[1] === "no") return decide(env, chat, Number(m[2]), m[1] === "ok");
+    if (m[1] === "ok" || m[1] === "no" || m[1] === "nc") return decide(env, chat, Number(m[2]), m[1] !== "no", m[1] === "nc");
     const member = await env.DB.prepare("SELECT * FROM art_members WHERE id = ?").bind(Number(m[2])).first();
     if (!member) { await say(env, chat, "عضو پیدا نشد."); return; }
     if (m[1] === "b") {
@@ -193,7 +224,7 @@ async function handleOwner(env, ev, ownerChat) {
   if (cmd.cmd === "grant") return grant(env, chat, member, cmd.n || 1);
   if (cmd.cmd === "revoke") { await env.DB.prepare("UPDATE art_members SET quota = 0 WHERE id = ?").bind(member.id).run(); await say(env, chat, "سهمیهٔ " + memberLabel(member) + " صفر شد."); return; }
   if (cmd.cmd === "block") { await env.DB.prepare("UPDATE art_members SET blocked = 1, quota = 0 WHERE id = ?").bind(member.id).run(); await say(env, chat, "⛔ " + memberLabel(member) + " مسدود شد."); return; }
-  if (cmd.cmd === "unblock") { await env.DB.prepare("UPDATE art_members SET blocked = 0 WHERE id = ?").bind(member.id).run(); await say(env, chat, "✅ مسدودیت " + memberLabel(member) + " برداشته شد (سهمیه صفر است)."); return; }
+  if (cmd.cmd === "unblock") { await env.DB.prepare("UPDATE art_members SET blocked = 0, mute_count = 0, muted_until = 0 WHERE id = ?").bind(member.id).run(); await say(env, chat, "✅ مسدودیت " + memberLabel(member) + " برداشته شد (سهمیه صفر است)."); return; }
   if (cmd.cmd === "track") {
     const rows = (await env.DB.prepare("SELECT id, status, created_at FROM art_submissions WHERE member_id = ? ORDER BY id DESC LIMIT ?").bind(member.id, Math.min(20, cmd.n || 5)).all()).results || [];
     const fa = { pending: "در انتظار", approved: "تأییدشده", rejected: "ردشده", published: "منتشرشده" };
