@@ -1,7 +1,7 @@
 {
   "candidate_pool_count": 62,
   "candidate_pool_size": 62,
-  "completed_at": "2026-12-02T18:34:17+00:00",
+  "completed_at": "2026-12-02T19:04:03+00:00",
   "discovered_candidate_count": 80,
   "duplicate_count": 0,
   "duplicate_within_report_count": 0,
@@ -29,31 +29,25 @@
     "smyxae": 6
   },
   "filter_rejected_count": 18,
-  "inserted_count": 1,
+  "inserted_count": 0,
   "invalid_count": 0,
   "mode": "metadata_only_no_download_no_publish",
   "queue_counts": {
-    "failed": 9,
+    "failed": 10,
     "processing": 0,
-    "queued": 1,
+    "queued": 0,
     "sent": 146,
     "sent_today": 1,
     "skipped": 50,
     "uncertain": 0,
     "usage_day": "2026-12-02"
   },
-  "queue_status": "enqueued",
-  "received_count": 1,
-  "report_generated_at": "2026-12-02T18:34:09.739340+00:00",
+  "queue_status": "no_new_candidates",
+  "received_count": 0,
+  "report_generated_at": "2026-12-02T19:03:53.617929+00:00",
   "schema_version": 1,
-  "selected_external_ids": [
-    "7714776398816103702"
-  ],
-  "selected_source_distribution": {
-    "bendus.editz": 1
-  },
-  "selected_urls": [
-    "https://www.tiktok.com/@bendus.editz/video/7714776398816103702"
-  ],
-  "skipped_existing_count": 61
+  "selected_external_ids": [],
+  "selected_source_distribution": {},
+  "selected_urls": [],
+  "skipped_existing_count": 62
 }
