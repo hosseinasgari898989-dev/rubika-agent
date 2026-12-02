@@ -1,7 +1,7 @@
 {
   "candidate_pool_count": 70,
   "candidate_pool_size": 70,
-  "completed_at": "2026-12-02T20:14:47+00:00",
+  "completed_at": "2026-12-02T20:33:38+00:00",
   "discovered_candidate_count": 88,
   "duplicate_count": 0,
   "duplicate_within_report_count": 0,
@@ -30,37 +30,25 @@
     "smyxae": 6
   },
   "filter_rejected_count": 18,
-  "inserted_count": 4,
+  "inserted_count": 0,
   "invalid_count": 0,
   "mode": "metadata_only_no_download_no_publish",
   "queue_counts": {
-    "failed": 10,
+    "failed": 12,
     "processing": 0,
-    "queued": 4,
-    "sent": 150,
-    "sent_today": 5,
+    "queued": 0,
+    "sent": 152,
+    "sent_today": 7,
     "skipped": 50,
     "uncertain": 0,
     "usage_day": "2026-12-02"
   },
-  "queue_status": "enqueued",
-  "received_count": 4,
-  "report_generated_at": "2026-12-02T20:14:34.798603+00:00",
+  "queue_status": "no_new_candidates",
+  "received_count": 0,
+  "report_generated_at": "2026-12-02T20:33:30.800130+00:00",
   "schema_version": 1,
-  "selected_external_ids": [
-    "7706899956233194774",
-    "7705835450044288278",
-    "7703947738920242435",
-    "7689133563765099798"
-  ],
-  "selected_source_distribution": {
-    "kylev.vfx": 4
-  },
-  "selected_urls": [
-    "https://www.tiktok.com/@kylev.vfx/video/7706899956233194774",
-    "https://www.tiktok.com/@kylev.vfx/video/7705835450044288278",
-    "https://www.tiktok.com/@kylev.vfx/video/7703947738920242435",
-    "https://www.tiktok.com/@kylev.vfx/video/7689133563765099798"
-  ],
-  "skipped_existing_count": 66
+  "selected_external_ids": [],
+  "selected_source_distribution": {},
+  "selected_urls": [],
+  "skipped_existing_count": 70
 }
