@@ -1,0 +1,18 @@
+// Worker entry: lets the group-art intake see PV webhook events first and forwards everything else
+// to the unchanged worker in index.js. Any failure here falls back to the normal behaviour.
+import base from "./index.js";
+import { handleArtEvent } from "./art_intake.js";
+
+export default {
+  async fetch(request, env, ctx) {
+    try {
+      if (request.method === "POST" && new URL(request.url).pathname.startsWith("/panel/hook/")) {
+        if (await handleArtEvent(env, ctx, request)) {
+          return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "content-type": "application/json" } });
+        }
+      }
+    } catch { /* never block the normal panel */ }
+    return base.fetch(request, env, ctx);
+  },
+  scheduled: (controller, env, ctx) => base.scheduled(controller, env, ctx),
+};
