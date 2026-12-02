@@ -130,15 +130,19 @@ async function handleMember(env, ev, file, ownerChat) {
   if (!row) { await env.DB.prepare("UPDATE art_members SET quota = MIN(?, quota + 1) WHERE id = ?").bind(MAX_QUOTA, member.id).run(); return; }
   await say(env, ev.chat, "✅ آرتت دریافت شد و برای بررسی مالک رفت.\nسهمیهٔ باقی‌مانده: " + (Number(member.quota) - 1));
   if (!ownerChat) return;
-  const sent = await rb(env, "sendFile", {
-    chat_id: ownerChat, file_id: file.id,
-    text: "🎨 آرت جدید از " + memberLabel(member) + "\nشمارهٔ ارسال: " + row.id,
-    inline_keypad: kb([[["✅ تأیید", "art_ok_" + row.id], ["❌ رد", "art_no_" + row.id]], [["⛔ مسدود کردن عضو", "art_b_" + member.id]]]),
-    disable_notification: false, chat_keypad_type: "None",
-  });
-  const mid = sent.data && sent.data.data && sent.data.data.message_id;
-  if (typeof mid === "string" && mid) await env.DB.prepare("UPDATE art_submissions SET owner_mid = ? WHERE id = ?").bind(mid, row.id).run();
-  else await say(env, ownerChat, "⚠️ پیش‌نمایش ارسال #" + row.id + " نرسید؛ با /لیست_ارسال بررسی کن.");
+  const caption = "🎨 آرت جدید از " + memberLabel(member) + "\nشمارهٔ ارسال: " + row.id;
+  const keypad = kb([[["✅ تأیید", "art_ok_" + row.id], ["❌ رد", "art_no_" + row.id]], [["⛔ مسدود کردن عضو", "art_b_" + member.id]]]);
+  // 1) try resending the received file with the buttons attached
+  const sent = await rb(env, "sendFile", { chat_id: ownerChat, file_id: file.id, text: caption, inline_keypad: keypad, disable_notification: false, chat_keypad_type: "None" });
+  let mid = sent.ok && sent.data && sent.data.data ? sent.data.data.message_id : null;
+  // 2) fallback: forward the member's original message, then send the buttons as a separate message
+  if (!mid) {
+    const fwd = ev.mid ? await rb(env, "forwardMessage", { from_chat_id: ev.chat, message_id: ev.mid, to_chat_id: ownerChat, disable_notification: false }) : { ok: false, data: null };
+    const ctl = await say(env, ownerChat, caption + (fwd.ok ? "" : "\n⚠️ خود عکس نرسید (" + String((sent.data && sent.data.status_det) || (fwd.data && fwd.data.status_det) || "?").slice(0, 60) + ")"), keypad);
+    mid = ctl.ok && ctl.data && ctl.data.data ? ctl.data.data.message_id : null;
+    if (!mid) { await say(env, ownerChat, "⚠️ پیش‌نمایش ارسال #" + row.id + " نرسید؛ با /لیست_ارسال بررسی کن."); return; }
+  }
+  await env.DB.prepare("UPDATE art_submissions SET owner_mid = ? WHERE id = ?").bind(String(mid), row.id).run();
 }
 
 async function resolveMember(env, target) {
