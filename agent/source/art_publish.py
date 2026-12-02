@@ -45,7 +45,7 @@ def daily_cap(env: dict) -> int:
 def _json_call(url: str, payload: dict, headers: dict | None = None, timeout: int = 30) -> dict:
     request = urllib.request.Request(
         url, data=json.dumps(payload).encode("utf-8"), method="POST",
-        headers={"Content-Type": "application/json", **(headers or {})},
+        headers={"Content-Type": "application/json", "User-Agent": "rubika-agent-brain/1.0", **(headers or {})},
     )
     with urllib.request.urlopen(request, timeout=timeout) as response:
         return json.loads(response.read(1024 * 1024).decode("utf-8"))
@@ -61,7 +61,7 @@ def _rubika(token: str, method: str, payload: dict) -> dict:
 def _download(url: str) -> bytes:
     if not url.startswith("https://"):
         raise RuntimeError("download_url_not_https")
-    with urllib.request.urlopen(url, timeout=60) as response:
+    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "rubika-agent-brain/1.0"}), timeout=60) as response:
         body = response.read(MAX_IMAGE_BYTES + 1)
     if not body or len(body) > MAX_IMAGE_BYTES:
         raise RuntimeError("image_size_invalid")
@@ -75,7 +75,7 @@ def _upload(upload_url: str, body: bytes, filename: str) -> str:
             + '"\r\nContent-Type: ' + mime + "\r\n\r\n").encode("utf-8")
     data = head + body + ("\r\n--" + boundary + "--\r\n").encode("utf-8")
     request = urllib.request.Request(upload_url, data=data, method="POST",
-                                     headers={"Content-Type": "multipart/form-data; boundary=" + boundary})
+                                     headers={"Content-Type": "multipart/form-data; boundary=" + boundary, "User-Agent": "rubika-agent-brain/1.0"})
     with urllib.request.urlopen(request, timeout=120) as response:
         result = json.loads(response.read(1024 * 1024).decode("utf-8"))
     file_id = (result.get("data") or {}).get("file_id")
