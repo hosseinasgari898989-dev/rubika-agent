@@ -1,7 +1,7 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "rubika-agent",
-  "main": "src/index.js",
+  "main": "src/worker_entry.js",
   "account_id": "8322f2e2570a82e99ca35e935a21c099",
   "compatibility_date": "2026-10-12",
   "workers_dev": true,
