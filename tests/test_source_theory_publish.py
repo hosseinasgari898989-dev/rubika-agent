@@ -41,6 +41,7 @@ class TextTests(unittest.TestCase):
         self.assertFalse(tt.valid_body(GOOD_FA + " https://evil.example"))
         self.assertFalse(tt.valid_body("کوتاه"))
         self.assertFalse(tt.valid_body(GOOD_FA * 6))
+        self.assertFalse(tt.valid_body(GOOD_FA * 4))  # above the 380-char cap
         self.assertFalse(tt.valid_body(GOOD_FA + " @someone"))
 
     def test_write_post_falls_back_to_second_provider(self):
@@ -55,6 +56,10 @@ class TextTests(unittest.TestCase):
     def test_write_post_fails_closed(self):
         self.assertIsNone(tt.write_post(items()[0], KEYS, lambda c, p: "English only text " * 10))
         self.assertIsNone(tt.write_post(items()[0], {}, lambda c, p: GOOD_FA))
+
+    def test_prompt_forbids_invention(self):
+        for needle in ("هیچ جملهٔ اضافه", "تعیین نکن", "حداکثر ۳۰۰"):
+            self.assertIn(needle, tt.SYSTEM_PROMPT)
 
     def test_render_post_has_attribution_handle_and_label(self):
         theory = tt.render_post(items()[1], GOOD_FA)
