@@ -1,7 +1,7 @@
 {
   "candidate_pool_count": 62,
   "candidate_pool_size": 62,
-  "completed_at": "2026-12-02T17:23:03+00:00",
+  "completed_at": "2026-12-02T17:34:50+00:00",
   "discovered_candidate_count": 80,
   "duplicate_count": 0,
   "duplicate_within_report_count": 0,
@@ -33,7 +33,7 @@
   "invalid_count": 0,
   "mode": "metadata_only_no_download_no_publish",
   "queue_counts": {
-    "failed": 7,
+    "failed": 8,
     "processing": 0,
     "queued": 1,
     "sent": 146,
@@ -44,16 +44,16 @@
   },
   "queue_status": "enqueued",
   "received_count": 1,
-  "report_generated_at": "2026-12-02T17:22:55.691534+00:00",
+  "report_generated_at": "2026-12-02T17:34:43.284789+00:00",
   "schema_version": 1,
   "selected_external_ids": [
-    "7714757463639100694"
+    "7714760189357985046"
   ],
   "selected_source_distribution": {
     "bendus.editz": 1
   },
   "selected_urls": [
-    "https://www.tiktok.com/@bendus.editz/video/7714757463639100694"
+    "https://www.tiktok.com/@bendus.editz/video/7714760189357985046"
   ],
   "skipped_existing_count": 61
 }
