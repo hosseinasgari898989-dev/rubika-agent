@@ -10,6 +10,15 @@ const MAX_PENDING = 3;
 const DAILY_CAP = 5;
 const MIN_GAP_MS = 15000;
 const MAX_PER_MINUTE = 8;
+// Bottom keyboard for members in the bot PV (plain buttons that send a command) and the global "/" menu.
+const MEMBER_KEYPAD = { rows: [{ buttons: [{ id: "am_help", type: "Simple", button_text: "📖 راهنما" }, { id: "am_quota", type: "Simple", button_text: "🎟️ سهمیه من" }] }], resize_keyboard: true, on_time_keyboard: false };
+const MEMBER_BUTTONS = { am_help: "/راهنما", "📖 راهنما": "/راهنما", am_quota: "/سهمیه", "🎟️ سهمیه من": "/سهمیه" };
+const MEMBER_ALIASES = { "/start": "/راهنما", "/help": "/راهنما", "/quota": "/سهمیه" };
+const MEMBER_COMMANDS = [
+  { command: "start", description: "شروع و راهنمای ارسال آرت" },
+  { command: "help", description: "راهنمای ارسال آرت" },
+  { command: "quota", description: "سهمیهٔ ارسال آرت من" },
+];
 const MUTE_MS = 30 * 60000;
 const REQUEST_NOTIFY_GAP_MS = 24 * 60 * 60 * 1000;
 const REQUEST_NOTIFY_DAILY = 15;
@@ -53,6 +62,17 @@ async function rb(env, method, payload) {
     return { ok: res.ok && data && data.status === "OK", data };
   } catch { return { ok: false, data: null }; }
 }
+let commandsChecked = false;
+async function ensureBotCommands(env) {
+  if (commandsChecked) return;
+  commandsChecked = true;
+  const done = await env.DB.prepare("SELECT value FROM panel_state WHERE key = 'art_bot_commands_v1'").first();
+  if (done) return;
+  const res = await rb(env, "setCommands", { bot_commands: MEMBER_COMMANDS });
+  if (res.ok) await env.DB.prepare("INSERT OR REPLACE INTO panel_state(key, value, updated_at) VALUES('art_bot_commands_v1', '1', datetime('now'))").run();
+}
+const sayMember = (env, chat, text) =>
+  rb(env, "sendMessage", { chat_id: chat, text, chat_keypad: MEMBER_KEYPAD, chat_keypad_type: "New" });
 const say = (env, chat, text, keypad) =>
   rb(env, "sendMessage", { chat_id: chat, text, ...(keypad ? { inline_keypad: keypad } : {}) });
 
@@ -145,10 +165,12 @@ async function handleMember(env, ev, file, ownerChat) {
     return;
   }
   await env.DB.prepare("UPDATE art_members SET win_start = ?, win_count = ? WHERE id = ?").bind(sameWindow ? Number(member.win_start) : nowMs, count, member.id).run();
-  const word = ev.text.split(/\s+/)[0].toLowerCase();
+  const typed = MEMBER_BUTTONS[ev.text.trim()] || ev.text;
+  const first = typed.split(/\s+/)[0].toLowerCase();
+  const word = MEMBER_ALIASES[first] || first;
   if (!file) {
-    if (["/راهنما", "/start", "/help", "راهنما"].includes(word)) { await say(env, ev.chat, MEMBER_HELP); return; }
-    if (word === "/سهمیه") { await say(env, ev.chat, "🎟️ سهمیهٔ باقی‌ماندهٔ تو: " + Number(member.quota) + " ارسال"); return; }
+    if (["/راهنما", "/start", "/help", "راهنما"].includes(word)) { await sayMember(env, ev.chat, MEMBER_HELP); return; }
+    if (word === "/سهمیه") { await sayMember(env, ev.chat, "🎟️ سهمیهٔ باقی‌ماندهٔ تو: " + Number(member.quota) + " ارسال"); return; }
     if (await firstSeen(env, "arthint|" + ev.chat + "|" + Math.floor(Date.now() / 600000))) await say(env, ev.chat, "برای ارسال آرت، عکس را همین‌جا بفرست. راهنما: /راهنما");
     return;
   }
@@ -275,6 +297,7 @@ export async function handleArtEvent(env, ctx, request) {
   if (!isPrivateChat(ev)) return handleArtGroup(env, ctx, ev);
   const file = ev.kind === "text" ? extractFile(body) : null;
   await ensureTables(env);
+  await ensureBotCommands(env);
   const ownerChat = await getOwnerChat(env);
   const role = await roleOf(env, ev.chat, ownerChat);
   if (role.isOwner) {
@@ -284,7 +307,8 @@ export async function handleArtEvent(env, ctx, request) {
     ctx.waitUntil(handleOwner(env, ev, ownerChat).catch(() => {}));
     return true;
   }
-  if (ev.kind !== "text") return false;
+  if (ev.kind === "click" && MEMBER_BUTTONS[ev.button]) ev.text = MEMBER_BUTTONS[ev.button];
+  else if (ev.kind !== "text") return false;
   const word = ev.text.split(/\s+/)[0].toLowerCase();
   const artWord = ["/راهنما", "/سهمیه", "/start", "/help", "راهنما"].includes(word);
   // Panel viewers keep their normal panel unless they send an image or an art command.
