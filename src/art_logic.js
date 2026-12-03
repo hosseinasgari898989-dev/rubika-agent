@@ -35,23 +35,44 @@ const OWNER_COMMANDS = {
   "/حذف_دسترسی": "revoke",
   "/مسدود": "block",
   "/رفع_مسدود": "unblock",
+  "/انبن": "unblock",
+  "/آنبن": "unblock",
+  "/unban": "unblock",
   "/لیست_ارسال": "list",
+  "/لیست": "members",
   "/پیگیری": "track",
   "/آرت": "help",
   "/راهنمای_آرت": "help",
 };
+const UNIT_MS = { "روز": 86400000, "ساعت": 3600000, "دقیقه": 60000 };
+const MAX_BLOCK_MS = 365 * 86400000;
 export function parseOwnerCommand(text) {
-  const parts = normDigits(text).trim().split(/\s+/).filter(Boolean);
+  const normalized = normDigits(text).trim()
+    .replace(/^(\/حذف)\s+(دسترسی)/, "$1_$2")
+    .replace(/^(\/رفع)\s+(مسدود)/, "$1_$2")
+    .replace(/^(\/لیست)\s+(ارسال)/, "$1_$2");
+  const parts = normalized.split(/\s+/).filter(Boolean);
   if (!parts.length) return null;
   const cmd = OWNER_COMMANDS[parts[0].toLowerCase()];
   if (!cmd) return null;
   let target = null;
   let n = null;
+  let unit = null;
   for (const token of parts.slice(1)) {
     if (/^[@#][A-Za-z0-9_.]{1,64}$/.test(token) && target === null) target = token;
     else if (/^\d{1,3}$/.test(token) && n === null) n = Number(token);
+    else if (UNIT_MS[token] && unit === null) unit = token;
   }
-  return { cmd, target, n };
+  const result = { cmd, target, n };
+  if (cmd === "block" && n) result.durationMs = Math.min(MAX_BLOCK_MS, n * UNIT_MS[unit || "روز"]);
+  return result;
+}
+
+const toFa = (value) => String(value).replace(/[0-9]/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[Number(d)]);
+export function durationLabel(ms) {
+  if (ms % 86400000 === 0) return toFa(ms / 86400000) + " روز";
+  if (ms % 3600000 === 0) return toFa(ms / 3600000) + " ساعت";
+  return toFa(Math.max(1, Math.round(ms / 60000))) + " دقیقه";
 }
 
 export function memberLabel(member) {
