@@ -99,6 +99,7 @@ const OWNER_HELP = [
   "/انبن [@یوزر یا #شماره] — رفع مسدودیت",
   "/لیست — فهرست اعضا با سهمیه و وضعیت",
   "/لیست_ارسال — آرت‌های در انتظار بررسی",
+  "/پاکسازی_آزمایشی — پاک کردن همهٔ داده‌های آرت (اعضا، ارسال‌ها، صف) با دکمهٔ تأیید؛ قبل از باز کردن گیت",
   "/پیگیری @یوزر [N] — آخرین N ارسال آن عضو",
 ].join("\n");
 
@@ -246,8 +247,41 @@ async function decide(env, ownerChat, id, approve, noCredit = false) {
   }
 }
 
+async function purgeCounts(env) {
+  const count = async (sql) => Number((await env.DB.prepare(sql).first())?.c || 0);
+  return {
+    members: await count("SELECT COUNT(*) AS c FROM art_members"),
+    pending: await count("SELECT COUNT(*) AS c FROM art_submissions WHERE status = 'pending'"),
+    approved: await count("SELECT COUNT(*) AS c FROM art_submissions WHERE status = 'approved'"),
+    published: await count("SELECT COUNT(*) AS c FROM art_submissions WHERE status = 'published'"),
+    inflight: await count("SELECT COUNT(*) AS c FROM art_submissions WHERE status IN ('publishing', 'uncertain')"),
+    all: await count("SELECT COUNT(*) AS c FROM art_submissions"),
+  };
+}
+
+async function askPurge(env, chat) {
+  const c = await purgeCounts(env);
+  await say(env, chat, "🧹 پاکسازی داده‌های آرت\nاعضا: " + c.members + " | کل ارسال‌ها: " + c.all + " (در انتظار " + c.pending + "، تأییدشدهٔ در صف انتشار " + c.approved + "، منتشرشده " + c.published + ")\nهمهٔ این‌ها برای همیشه پاک می‌شود و شمارهٔ اعضا و ارسال‌ها از ۱ شروع می‌شود. پیام‌های کانال و گروه دست نمی‌خورند. مطمئنی؟",
+    kb([[["🗑 بله، پاک شود", "art_purge_yes"], ["انصراف", "art_purge_no"]]]));
+}
+
+async function doPurge(env, chat) {
+  const c = await purgeCounts(env);
+  if (c.inflight > 0) { await say(env, chat, "یک انتشار در جریان یا نامعلوم است؛ چند دقیقه بعد دوباره امتحان کن."); return; }
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM art_submissions"),
+    env.DB.prepare("DELETE FROM art_members"),
+    env.DB.prepare("DELETE FROM panel_events WHERE event_key LIKE 'art%'"),
+  ]);
+  try { await env.DB.prepare("DELETE FROM art_group_msgs").run(); } catch { /* table not created yet */ }
+  try { await env.DB.prepare("DELETE FROM sqlite_sequence WHERE name IN ('art_members', 'art_submissions')").run(); } catch { /* sequence table not available */ }
+  await say(env, chat, "✅ پاک شد: " + c.members + " عضو و " + c.all + " ارسال (" + c.approved + " تأییدشدهٔ در صف). شمارش از ۱ شروع می‌شود.");
+}
+
 async function handleOwner(env, ev, ownerChat) {
   const chat = ev.chat;
+  const purge = /^art_purge_(yes|no)$/.exec(ev.button || "");
+  if (purge) { if (purge[1] === "yes") await doPurge(env, chat); else await say(env, chat, "انصراف داده شد؛ چیزی پاک نشد."); return; }
   const m = /^art_(g|b|ok|no|nc)_(\d{1,9})(?:_(\d{1,3}))?$/.exec(ev.button || "");
   if (m) {
     if (m[1] === "ok" || m[1] === "no" || m[1] === "nc") return decide(env, chat, Number(m[2]), m[1] !== "no", m[1] === "nc");
@@ -263,6 +297,7 @@ async function handleOwner(env, ev, ownerChat) {
   const cmd = parseOwnerCommand(ev.text);
   if (!cmd) return;
   if (cmd.cmd === "help") { await say(env, chat, OWNER_HELP); return; }
+  if (cmd.cmd === "purge") { await askPurge(env, chat); return; }
   if (cmd.cmd === "members") { await say(env, chat, await membersText(env)); return; }
   if (cmd.cmd === "idlist") { await sendIdList(env, chat); return; }
   if (cmd.cmd === "list") {
