@@ -24,6 +24,20 @@ class ArtPublishTest(unittest.TestCase):
         self.assertEqual(ap.daily_cap({"RUBIKA_AGENT_ART_DAILY_CAP": "99"}), 40)
         self.assertEqual(ap.daily_cap({"RUBIKA_AGENT_ART_DAILY_CAP": "x"}), 10)
 
+    def test_to_png_converts_jpeg_and_webp(self):
+        try:
+            from PIL import Image
+        except ImportError:
+            self.skipTest("Pillow is not installed")
+        import io
+
+        for fmt in ("JPEG", "WEBP", "PNG"):
+            buffer = io.BytesIO()
+            Image.new("RGB", (64, 48), (200, 30, 90)).save(buffer, fmt)
+            png = ap.to_png(buffer.getvalue())
+            self.assertTrue(png.startswith(b"\x89PNG\r\n\x1a\n"), fmt)
+            self.assertEqual(Image.open(io.BytesIO(png)).size, (64, 48))
+
     def test_closed_gate_does_nothing(self):
         self.assertEqual(ap.run({}), 0)
 
