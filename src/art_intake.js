@@ -2,6 +2,7 @@
 // previews arrive in the owner PV with accept/reject buttons. Publishing to the channel is a later PR.
 // Only tiny operational rows are stored in D1 (no images: only the Rubika file_id).
 import { normalize, isPrivateChat, hookSecret, safeEqual } from "./owner_panel.js";
+import { handleArtGroup } from "./art_group.js";
 import { MAX_QUOTA, clampQuota, extractFile, isImageFile, memberLabel, parseOwnerCommand } from "./art_logic.js";
 
 const RUBIKA_API = "https://botapi.rubika.ir/v3";
@@ -92,6 +93,9 @@ async function roleOf(env, chat, ownerChat) {
 }
 
 async function memberFor(env, chat, sender) {
+  if (sender) {
+    await env.DB.prepare("UPDATE art_members SET chat_id = ? WHERE user_guid = ? AND chat_id LIKE 'u:%' AND NOT EXISTS (SELECT 1 FROM art_members WHERE chat_id = ?)").bind(chat, sender, chat).run();
+  }
   await env.DB.prepare("INSERT OR IGNORE INTO art_members (chat_id, user_guid) VALUES (?, ?)").bind(chat, sender || null).run();
   const member = await env.DB.prepare("SELECT * FROM art_members WHERE chat_id = ?").bind(chat).first();
   if (member && (!member.identity_checked_at || Date.parse(member.identity_checked_at) < Date.now() - 24 * 3600 * 1000)) {
@@ -233,11 +237,11 @@ async function handleOwner(env, ev, ownerChat) {
   }
 }
 
-async function grant(env, ownerChat, member, n) {
+export async function grant(env, ownerChat, member, n, hint = "") {
   const quota = clampQuota(Number(member.quota) + n);
   await env.DB.prepare("UPDATE art_members SET quota = ?, blocked = 0 WHERE id = ?").bind(quota, member.id).run();
-  await say(env, ownerChat, "✅ " + memberLabel(member) + ": سهمیه اکنون " + quota + " ارسال است.");
-  await say(env, member.chat_id, "✅ مالک " + n + " ارسال آرت برایت فعال کرد (سهمیه: " + quota + "). حالا عکس آرتت را بفرست.");
+  await say(env, ownerChat, "✅ " + memberLabel(member) + ": سهمیه اکنون " + quota + " ارسال است." + hint);
+  if (!String(member.chat_id).startsWith("u:")) await say(env, member.chat_id, "✅ مالک " + n + " ارسال آرت برایت فعال کرد (سهمیه: " + quota + "). حالا عکس آرتت را بفرست.");
 }
 
 // Returns true when the event was consumed here; false means "forward to the normal owner panel".
@@ -253,7 +257,8 @@ export async function handleArtEvent(env, ctx, request) {
   let body;
   try { body = await request.clone().json(); } catch { return false; }
   const ev = normalize(body);
-  if (!ev || ev.botAuthored || !isPrivateChat(ev)) return false;
+  if (!ev || ev.botAuthored) return false;
+  if (!isPrivateChat(ev)) return handleArtGroup(env, ctx, ev);
   const file = ev.kind === "text" ? extractFile(body) : null;
   await ensureTables(env);
   const ownerChat = await getOwnerChat(env);
