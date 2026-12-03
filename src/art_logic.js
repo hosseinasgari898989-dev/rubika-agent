@@ -41,6 +41,7 @@ const OWNER_COMMANDS = {
   "/لیست_ارسال": "list",
   "/لیست": "members",
   "/آیدی": "idinfo",
+  "/پاکسازی_آزمایشی": "purge",
   "/لیست_آیدی": "idlist",
   "/پیگیری": "track",
   "/آرت": "help",
@@ -53,7 +54,8 @@ export function parseOwnerCommand(text) {
     .replace(/^(\/حذف)\s+(دسترسی)/, "$1_$2")
     .replace(/^(\/رفع)\s+(مسدود)/, "$1_$2")
     .replace(/^(\/لیست)\s+(ارسال)/, "$1_$2")
-    .replace(/^(\/لیست)\s+(آیدی)/, "$1_$2");
+    .replace(/^(\/لیست)\s+(آیدی)/, "$1_$2")
+    .replace(/^(\/پاکسازی)\s+(آزمایشی)/, "$1_$2");
   const parts = normalized.split(/\s+/).filter(Boolean);
   if (!parts.length) return null;
   const cmd = OWNER_COMMANDS[parts[0].toLowerCase()];
