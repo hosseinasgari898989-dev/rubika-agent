@@ -3,10 +3,11 @@
 import { safeEqual } from "./owner_panel.js";
 import { clampQuota, durationLabel, memberLabel, parseOwnerCommand } from "./art_logic.js";
 import { ensureTables } from "./art_intake.js";
+import { sendIdCard, sendIdList } from "./art_ids.js";
 
 const RUBIKA_API = "https://botapi.rubika.ir/v3";
 const DEFAULT_GROUP = "g0HOrsP0541eac40b98b1ac48a542eac";
-const GROUP_COMMANDS = new Set(["grant", "revoke", "block", "unblock", "members"]);
+const GROUP_COMMANDS = new Set(["grant", "revoke", "block", "unblock", "members", "idinfo", "idlist"]);
 const KEEP_MS = 3 * 24 * 3600 * 1000;
 const GUIDE_WORDS = new Set(["/راهنما", "/آرت", "/راهنمای_آرت", "/سهمیه"]);
 const GROUP_GUIDE = [
@@ -53,7 +54,7 @@ async function remember(env, ev) {
   if (Math.random() < 0.02) await env.DB.prepare("DELETE FROM art_group_msgs WHERE created_at < ?").bind(Date.now() - KEEP_MS).run();
 }
 
-async function memberByGuid(env, guid) {
+export async function memberByGuid(env, guid) {
   let member = await env.DB.prepare("SELECT * FROM art_members WHERE user_guid = ? ORDER BY (chat_id LIKE 'u:%') ASC, id ASC LIMIT 1").bind(guid).first();
   if (!member) {
     await env.DB.prepare("INSERT OR IGNORE INTO art_members (chat_id, user_guid) VALUES (?, ?)").bind("u:" + guid, guid).run();
@@ -72,7 +73,8 @@ async function memberByGuid(env, guid) {
   return member;
 }
 
-async function resolveByTarget(env, target) {
+export async function resolveByTarget(env, target) {
+  if (/^u0/i.test(target || "")) return memberByGuid(env, target);
   if (target && target[0] === "#") return env.DB.prepare("SELECT * FROM art_members WHERE id = ?").bind(Number(target.slice(1)) || 0).first();
   if (target && target[0] === "@") return env.DB.prepare("SELECT * FROM art_members WHERE lower(username) = ?").bind(target.slice(1).toLowerCase()).first();
   return null;
@@ -125,6 +127,11 @@ export async function handleArtGroup(env, ctx, ev) {
   const fresh = await env.DB.prepare("INSERT OR IGNORE INTO panel_events(event_key) VALUES(?)").bind("artg|" + ev.chat + "|" + ev.mid).run();
   if (fresh.meta?.changes !== 1) return true;
   if (cmd.cmd === "members") { await send(await membersText(env), { reply_to_message_id: ev.mid }); return true; }
+  const ownerChat = (await env.DB.prepare("SELECT chat_id FROM panel_owner WHERE id = 1").first())?.chat_id || null;
+  if (cmd.cmd === "idlist") {
+    if (ownerChat) { await sendIdList(env, ownerChat); await rb(env, "deleteMessage", { chat_id: ev.chat, message_id: ev.mid }); }
+    return true;
+  }
   let member = null;
   if (ev.replyTo) {
     const row = await env.DB.prepare("SELECT sender FROM art_group_msgs WHERE chat_id = ? AND message_id = ?").bind(ev.chat, ev.replyTo).first();
@@ -134,10 +141,14 @@ export async function handleArtGroup(env, ctx, ev) {
     member = await resolveByTarget(env, cmd.target);
   }
   if (!member) { await send("روی پیام عضو ریپلای کن و بنویس: /دسترسی 2 (یا با @یوزرنیم / #شماره).", { reply_to_message_id: ev.mid }); return true; }
+  if (cmd.cmd === "idinfo") {
+    if (ownerChat) { await sendIdCard(env, ownerChat, member); await rb(env, "deleteMessage", { chat_id: ev.chat, message_id: ev.mid }); }
+    return true;
+  }
   if (cmd.cmd === "grant") {
     const n = cmd.n || 1;
     const quota = clampQuota(Number(member.quota) + n);
-    await env.DB.prepare("UPDATE art_members SET quota = ?, blocked = 0, block_until = 0 WHERE id = ?").bind(quota, member.id).run();
+    await env.DB.prepare("UPDATE art_members SET quota = ?, blocked = 0, block_until = 0, granted_total = granted_total + ?, finish_notified = 0 WHERE id = ?").bind(quota, n, member.id).run();
     await sayAbout(member, (tag) => "✅ " + tag + " سهمیهٔ ارسال آرت برایت فعال شد: " + quota + " ارسال.\nعکس آرتت را در پیوی ربات بفرست.");
     if (!String(member.chat_id).startsWith("u:")) await rb(env, "sendMessage", { chat_id: member.chat_id, text: "✅ مالک " + n + " ارسال آرت برایت فعال کرد (سهمیه: " + quota + "). حالا عکس آرتت را بفرست." });
   } else if (cmd.cmd === "revoke") {
