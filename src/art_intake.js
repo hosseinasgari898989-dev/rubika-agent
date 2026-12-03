@@ -2,8 +2,8 @@
 // previews arrive in the owner PV with accept/reject buttons. Publishing to the channel is a later PR.
 // Only tiny operational rows are stored in D1 (no images: only the Rubika file_id).
 import { normalize, isPrivateChat, hookSecret, safeEqual } from "./owner_panel.js";
-import { handleArtGroup } from "./art_group.js";
-import { MAX_QUOTA, clampQuota, extractFile, isImageFile, memberLabel, parseOwnerCommand } from "./art_logic.js";
+import { handleArtGroup, membersText } from "./art_group.js";
+import { MAX_QUOTA, clampQuota, durationLabel, extractFile, isImageFile, memberLabel, parseOwnerCommand } from "./art_logic.js";
 
 const RUBIKA_API = "https://botapi.rubika.ir/v3";
 const MAX_PENDING = 3;
@@ -35,6 +35,7 @@ export async function ensureTables(env) {
     "ALTER TABLE art_members ADD COLUMN win_count INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE art_members ADD COLUMN muted_until INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE art_members ADD COLUMN mute_count INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE art_members ADD COLUMN block_until INTEGER NOT NULL DEFAULT 0",
   ]) {
     try { await env.DB.prepare(alter).run(); } catch { /* column already exists */ }
   }
@@ -71,7 +72,9 @@ const OWNER_HELP = [
   "",
   "/دسترسی [@یوزر یا #شماره] N — N ارسال به سهمیه اضافه شود (بدون هدف: آخرین درخواست‌دهنده)",
   "/حذف_دسترسی @یوزر — سهمیه صفر",
-  "/مسدود @یوزر و /رفع_مسدود @یوزر",
+  "/مسدود [@یوزر یا #شماره] [مدت: ۲ روز یا ۳ ساعت] — بدون مدت یعنی دائمی",
+  "/انبن [@یوزر یا #شماره] — رفع مسدودیت",
+  "/لیست — فهرست اعضا با سهمیه و وضعیت",
   "/لیست_ارسال — آرت‌های در انتظار بررسی",
   "/پیگیری @یوزر [N] — آخرین N ارسال آن عضو",
 ].join("\n");
@@ -123,7 +126,12 @@ async function notifyOwnerRequest(env, ownerChat, member) {
 
 async function handleMember(env, ev, file, ownerChat) {
   const member = await memberFor(env, ev.chat, ev.sender);
-  if (!member || Number(member.blocked) === 1) return;
+  if (!member) return;
+  if (Number(member.blocked) === 1) {
+    if (Number(member.block_until) > 0 && Date.now() > Number(member.block_until)) {
+      await env.DB.prepare("UPDATE art_members SET blocked = 0, block_until = 0, mute_count = 0, muted_until = 0 WHERE id = ?").bind(member.id).run();
+    } else return;
+  }
   const nowMs = Date.now();
   if (Number(member.muted_until) > nowMs) return;
   const sameWindow = nowMs - Number(member.win_start) < 60000;
@@ -209,7 +217,7 @@ async function handleOwner(env, ev, ownerChat) {
     const member = await env.DB.prepare("SELECT * FROM art_members WHERE id = ?").bind(Number(m[2])).first();
     if (!member) { await say(env, chat, "عضو پیدا نشد."); return; }
     if (m[1] === "b") {
-      await env.DB.prepare("UPDATE art_members SET blocked = 1, quota = 0 WHERE id = ?").bind(member.id).run();
+      await env.DB.prepare("UPDATE art_members SET blocked = 1, quota = 0, block_until = 0 WHERE id = ?").bind(member.id).run();
       await say(env, chat, "⛔ " + memberLabel(member) + " مسدود شد.");
       return;
     }
@@ -218,6 +226,7 @@ async function handleOwner(env, ev, ownerChat) {
   const cmd = parseOwnerCommand(ev.text);
   if (!cmd) return;
   if (cmd.cmd === "help") { await say(env, chat, OWNER_HELP); return; }
+  if (cmd.cmd === "members") { await say(env, chat, await membersText(env)); return; }
   if (cmd.cmd === "list") {
     const rows = (await env.DB.prepare("SELECT s.id, s.created_at, m.id AS mid, m.username, m.display FROM art_submissions s JOIN art_members m ON m.id = s.member_id WHERE s.status = 'pending' ORDER BY s.id ASC LIMIT 15").all()).results || [];
     await say(env, chat, rows.length ? "🕒 در انتظار بررسی (" + rows.length + "):\n" + rows.map((r) => "#" + r.id + " — " + memberLabel({ id: r.mid, username: r.username, display: r.display })).join("\n") + "\n\nپیش‌نمایش هرکدام در همین چت (بالاتر) با دکمه‌های تأیید/رد است." : "هیچ آرتی در انتظار بررسی نیست.");
@@ -227,8 +236,13 @@ async function handleOwner(env, ev, ownerChat) {
   if (!member) { await say(env, chat, "عضو پیدا نشد. با @یوزرنیم یا #شماره مشخص کن."); return; }
   if (cmd.cmd === "grant") return grant(env, chat, member, cmd.n || 1);
   if (cmd.cmd === "revoke") { await env.DB.prepare("UPDATE art_members SET quota = 0 WHERE id = ?").bind(member.id).run(); await say(env, chat, "سهمیهٔ " + memberLabel(member) + " صفر شد."); return; }
-  if (cmd.cmd === "block") { await env.DB.prepare("UPDATE art_members SET blocked = 1, quota = 0 WHERE id = ?").bind(member.id).run(); await say(env, chat, "⛔ " + memberLabel(member) + " مسدود شد."); return; }
-  if (cmd.cmd === "unblock") { await env.DB.prepare("UPDATE art_members SET blocked = 0, mute_count = 0, muted_until = 0 WHERE id = ?").bind(member.id).run(); await say(env, chat, "✅ مسدودیت " + memberLabel(member) + " برداشته شد (سهمیه صفر است)."); return; }
+  if (cmd.cmd === "block") {
+    const until = cmd.durationMs ? Date.now() + cmd.durationMs : 0;
+    await env.DB.prepare("UPDATE art_members SET blocked = 1, quota = 0, block_until = ? WHERE id = ?").bind(until, member.id).run();
+    await say(env, chat, "⛔ " + memberLabel(member) + " مسدود شد" + (cmd.durationMs ? " (" + durationLabel(cmd.durationMs) + ")" : " (دائمی)") + ".");
+    return;
+  }
+  if (cmd.cmd === "unblock") { await env.DB.prepare("UPDATE art_members SET blocked = 0, block_until = 0, mute_count = 0, muted_until = 0 WHERE id = ?").bind(member.id).run(); await say(env, chat, "✅ مسدودیت " + memberLabel(member) + " برداشته شد (سهمیه صفر است)."); return; }
   if (cmd.cmd === "track") {
     const rows = (await env.DB.prepare("SELECT id, status, created_at FROM art_submissions WHERE member_id = ? ORDER BY id DESC LIMIT ?").bind(member.id, Math.min(20, cmd.n || 5)).all()).results || [];
     const fa = { pending: "در انتظار", approved: "تأییدشده", rejected: "ردشده", published: "منتشرشده" };
@@ -239,7 +253,7 @@ async function handleOwner(env, ev, ownerChat) {
 
 export async function grant(env, ownerChat, member, n, hint = "") {
   const quota = clampQuota(Number(member.quota) + n);
-  await env.DB.prepare("UPDATE art_members SET quota = ?, blocked = 0 WHERE id = ?").bind(quota, member.id).run();
+  await env.DB.prepare("UPDATE art_members SET quota = ?, blocked = 0, block_until = 0 WHERE id = ?").bind(quota, member.id).run();
   await say(env, ownerChat, "✅ " + memberLabel(member) + ": سهمیه اکنون " + quota + " ارسال است." + hint);
   if (!String(member.chat_id).startsWith("u:")) await say(env, member.chat_id, "✅ مالک " + n + " ارسال آرت برایت فعال کرد (سهمیه: " + quota + "). حالا عکس آرتت را بفرست.");
 }
