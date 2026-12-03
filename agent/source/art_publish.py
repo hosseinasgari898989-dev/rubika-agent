@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import mimetypes
 import os
@@ -17,6 +18,7 @@ USERNAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]{2,31}$")
 CHANNEL_LINE = "CHANEL» @poppy_play_time_HV"
 REACT_LINE = "♡ 〇 ⎙ ➣  ˡⁱᵏᵉ ᶜᵒᵐᵐᵉⁿᵗ ˢᵃᵛᵉ ˢʰᵃʳᵉ"
 MAX_IMAGE_BYTES = 15 * 1024 * 1024
+MAX_PNG_BYTES = 9 * 1024 * 1024
 
 
 def build_caption(username: str | None) -> str:
@@ -68,6 +70,28 @@ def _download(url: str) -> bytes:
     return body
 
 
+def to_png(body: bytes) -> bytes:
+    """Rubika shows PNG as an inline photo (other formats look like file attachments): always publish PNG."""
+    from PIL import Image
+
+    image = Image.open(io.BytesIO(body))
+    image.load()
+    if image.mode not in ("RGB", "RGBA", "L"):
+        image = image.convert("RGBA" if "A" in image.getbands() else "RGB")
+    side = 4096
+    for _ in range(5):
+        work = image.copy()
+        if max(work.size) > side:
+            work.thumbnail((side, side), Image.LANCZOS)
+        buffer = io.BytesIO()
+        work.save(buffer, "PNG", optimize=True)
+        data = buffer.getvalue()
+        if len(data) <= MAX_PNG_BYTES:
+            return data
+        side = int(side * 0.75)
+    raise RuntimeError("png_too_large")
+
+
 def _upload(upload_url: str, body: bytes, filename: str) -> str:
     boundary = "----art" + uuid.uuid4().hex
     mime = mimetypes.guess_type(filename)[0] or "image/jpeg"
@@ -111,9 +135,9 @@ def run(env: dict, *, test: bool = False) -> int:
     token = env["RUBIKA_TOKEN"]
     try:
         info = _rubika(token, "getFile", {"file_id": item["file_id"]})
-        body = _download(str(info.get("download_url") or ""))
+        body = to_png(_download(str(info.get("download_url") or "")))
         upload_url = _rubika(token, "requestSendFile", {"type": "Image"}).get("upload_url")
-        new_file_id = _upload(str(upload_url), body, "art" + str(art_id) + ".jpg")
+        new_file_id = _upload(str(upload_url), body, "art" + str(art_id) + ".png")
     except Exception as exc:  # nothing was posted yet, so a retry is safe
         _api(env, "/api/art/mark", {"id": art_id, "status": "failed"})
         print("art_prepare_failed", type(exc).__name__, str(exc)[:80])
