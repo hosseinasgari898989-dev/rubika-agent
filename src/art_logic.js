@@ -40,6 +40,8 @@ const OWNER_COMMANDS = {
   "/unban": "unblock",
   "/لیست_ارسال": "list",
   "/لیست": "members",
+  "/آیدی": "idinfo",
+  "/لیست_آیدی": "idlist",
   "/پیگیری": "track",
   "/آرت": "help",
   "/راهنمای_آرت": "help",
@@ -50,7 +52,8 @@ export function parseOwnerCommand(text) {
   const normalized = normDigits(text).trim()
     .replace(/^(\/حذف)\s+(دسترسی)/, "$1_$2")
     .replace(/^(\/رفع)\s+(مسدود)/, "$1_$2")
-    .replace(/^(\/لیست)\s+(ارسال)/, "$1_$2");
+    .replace(/^(\/لیست)\s+(ارسال)/, "$1_$2")
+    .replace(/^(\/لیست)\s+(آیدی)/, "$1_$2");
   const parts = normalized.split(/\s+/).filter(Boolean);
   if (!parts.length) return null;
   const cmd = OWNER_COMMANDS[parts[0].toLowerCase()];
@@ -59,7 +62,7 @@ export function parseOwnerCommand(text) {
   let n = null;
   let unit = null;
   for (const token of parts.slice(1)) {
-    if (/^[@#][A-Za-z0-9_.]{1,64}$/.test(token) && target === null) target = token;
+    if (/^(?:[@#][A-Za-z0-9_.]{1,64}|u0[A-Za-z0-9]{20,40})$/.test(token) && target === null) target = token;
     else if (/^\d{1,3}$/.test(token) && n === null) n = Number(token);
     else if (UNIT_MS[token] && unit === null) unit = token;
   }

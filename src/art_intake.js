@@ -2,7 +2,8 @@
 // previews arrive in the owner PV with accept/reject buttons. Publishing to the channel is a later PR.
 // Only tiny operational rows are stored in D1 (no images: only the Rubika file_id).
 import { normalize, isPrivateChat, hookSecret, safeEqual } from "./owner_panel.js";
-import { handleArtGroup, membersText } from "./art_group.js";
+import { handleArtGroup, memberByGuid, membersText } from "./art_group.js";
+import { sendIdCard, sendIdList } from "./art_ids.js";
 import { MAX_QUOTA, clampQuota, durationLabel, extractFile, isImageFile, memberLabel, parseOwnerCommand } from "./art_logic.js";
 
 const RUBIKA_API = "https://botapi.rubika.ir/v3";
@@ -45,6 +46,8 @@ export async function ensureTables(env) {
     "ALTER TABLE art_members ADD COLUMN muted_until INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE art_members ADD COLUMN mute_count INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE art_members ADD COLUMN block_until INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE art_members ADD COLUMN granted_total INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE art_members ADD COLUMN finish_notified INTEGER NOT NULL DEFAULT 0",
   ]) {
     try { await env.DB.prepare(alter).run(); } catch { /* column already exists */ }
   }
@@ -165,6 +168,15 @@ async function handleMember(env, ev, file, ownerChat) {
     return;
   }
   await env.DB.prepare("UPDATE art_members SET win_start = ?, win_count = ? WHERE id = ?").bind(sameWindow ? Number(member.win_start) : nowMs, count, member.id).run();
+  // Access rule: only members the owner granted in the group can use the bot; when the quota is used up
+  // the bot goes silent after ONE "quota finished" notice.
+  if (Number(member.quota) <= 0) {
+    if (Number(member.granted_total) > 0 && !Number(member.finish_notified)) {
+      await env.DB.prepare("UPDATE art_members SET finish_notified = 1 WHERE id = ?").bind(member.id).run();
+      await sayMember(env, ev.chat, "سهمیهٔ ارسال آرت تو تمام شده است. برای ادامه، مالک باید در گروه دوباره سهمیه بدهد.");
+    }
+    return;
+  }
   const typed = MEMBER_BUTTONS[ev.text.trim()] || ev.text;
   const first = typed.split(/\s+/)[0].toLowerCase();
   const word = MEMBER_ALIASES[first] || first;
@@ -190,7 +202,9 @@ async function handleMember(env, ev, file, ownerChat) {
   const row = await env.DB.prepare("INSERT OR IGNORE INTO art_submissions (member_id, chat_id, message_id, file_id, file_name) VALUES (?, ?, ?, ?, ?) RETURNING id")
     .bind(member.id, ev.chat, ev.mid || ("m" + Date.now()), file.id, file.name || null).first();
   if (!row) { await env.DB.prepare("UPDATE art_members SET quota = MIN(?, quota + 1) WHERE id = ?").bind(MAX_QUOTA, member.id).run(); return; }
-  await say(env, ev.chat, "✅ آرتت دریافت شد و برای بررسی مالک رفت.\nسهمیهٔ باقی‌مانده: " + (Number(member.quota) - 1));
+  const left = Number(member.quota) - 1;
+  if (left <= 0) await env.DB.prepare("UPDATE art_members SET finish_notified = 1 WHERE id = ?").bind(member.id).run();
+  await say(env, ev.chat, "✅ آرتت دریافت شد و برای بررسی مالک رفت.\nسهمیهٔ باقی‌مانده: " + left + (left <= 0 ? "\nسهمیهٔ تو تمام شد؛ برای ارسال بیشتر، مالک باید در گروه سهمیه بدهد." : ""));
   if (!ownerChat) return;
   const caption = "🎨 آرت جدید از " + memberLabel(member) + "\nشمارهٔ ارسال: " + row.id;
   const keypad = kb([[["✅ تأیید", "art_ok_" + row.id], ["❌ رد", "art_no_" + row.id]], [["✅ تأیید بدون نام", "art_nc_" + row.id]], [["⛔ مسدود کردن عضو", "art_b_" + member.id]]]);
@@ -210,6 +224,7 @@ async function handleMember(env, ev, file, ownerChat) {
 }
 
 async function resolveMember(env, target) {
+  if (/^u0/i.test(target || "")) return memberByGuid(env, target);
   if (target && target[0] === "#") return env.DB.prepare("SELECT * FROM art_members WHERE id = ?").bind(Number(target.slice(1)) || 0).first();
   if (target && target[0] === "@") return env.DB.prepare("SELECT * FROM art_members WHERE lower(username) = ?").bind(target.slice(1).toLowerCase()).first();
   return env.DB.prepare("SELECT * FROM art_members WHERE last_request_at IS NOT NULL ORDER BY last_request_at DESC LIMIT 1").first();
@@ -249,12 +264,14 @@ async function handleOwner(env, ev, ownerChat) {
   if (!cmd) return;
   if (cmd.cmd === "help") { await say(env, chat, OWNER_HELP); return; }
   if (cmd.cmd === "members") { await say(env, chat, await membersText(env)); return; }
+  if (cmd.cmd === "idlist") { await sendIdList(env, chat); return; }
   if (cmd.cmd === "list") {
     const rows = (await env.DB.prepare("SELECT s.id, s.created_at, m.id AS mid, m.username, m.display FROM art_submissions s JOIN art_members m ON m.id = s.member_id WHERE s.status = 'pending' ORDER BY s.id ASC LIMIT 15").all()).results || [];
     await say(env, chat, rows.length ? "🕒 در انتظار بررسی (" + rows.length + "):\n" + rows.map((r) => "#" + r.id + " — " + memberLabel({ id: r.mid, username: r.username, display: r.display })).join("\n") + "\n\nپیش‌نمایش هرکدام در همین چت (بالاتر) با دکمه‌های تأیید/رد است." : "هیچ آرتی در انتظار بررسی نیست.");
     return;
   }
   const member = await resolveMember(env, cmd.target);
+  if (member && cmd.cmd === "idinfo") { await sendIdCard(env, chat, member); return; }
   if (!member) { await say(env, chat, "عضو پیدا نشد. با @یوزرنیم یا #شماره مشخص کن."); return; }
   if (cmd.cmd === "grant") return grant(env, chat, member, cmd.n || 1);
   if (cmd.cmd === "revoke") { await env.DB.prepare("UPDATE art_members SET quota = 0 WHERE id = ?").bind(member.id).run(); await say(env, chat, "سهمیهٔ " + memberLabel(member) + " صفر شد."); return; }
@@ -275,7 +292,7 @@ async function handleOwner(env, ev, ownerChat) {
 
 export async function grant(env, ownerChat, member, n, hint = "") {
   const quota = clampQuota(Number(member.quota) + n);
-  await env.DB.prepare("UPDATE art_members SET quota = ?, blocked = 0, block_until = 0 WHERE id = ?").bind(quota, member.id).run();
+  await env.DB.prepare("UPDATE art_members SET quota = ?, blocked = 0, block_until = 0, granted_total = granted_total + ?, finish_notified = 0 WHERE id = ?").bind(quota, n, member.id).run();
   await say(env, ownerChat, "✅ " + memberLabel(member) + ": سهمیه اکنون " + quota + " ارسال است." + hint);
   if (!String(member.chat_id).startsWith("u:")) await say(env, member.chat_id, "✅ مالک " + n + " ارسال آرت برایت فعال کرد (سهمیه: " + quota + "). حالا عکس آرتت را بفرست.");
 }
