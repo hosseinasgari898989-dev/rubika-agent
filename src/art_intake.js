@@ -204,9 +204,7 @@ async function handleMember(env, ev, file, ownerChat) {
   if (!row) { await env.DB.prepare("UPDATE art_members SET quota = MIN(?, quota + 1) WHERE id = ?").bind(MAX_QUOTA, member.id).run(); return; }
   const left = Number(member.quota) - 1;
   if (left <= 0) await env.DB.prepare("UPDATE art_members SET finish_notified = 1 WHERE id = ?").bind(member.id).run();
-  await say(env, ev.chat, "✅ آرتت دریافت شد و برای بررسی مالک رفت.
-سهمیهٔ باقی‌مانده: " + left + (left <= 0 ? "
-سهمیهٔ تو تمام شد؛ برای ارسال بیشتر، مالک باید در گروه سهمیه بدهد." : ""));
+  await say(env, ev.chat, "✅ آرتت دریافت شد و برای بررسی مالک رفت.\nسهمیهٔ باقی‌مانده: " + left + (left <= 0 ? "\nسهمیهٔ تو تمام شد؛ برای ارسال بیشتر، مالک باید در گروه سهمیه بدهد." : ""));
   if (!ownerChat) return;
   const caption = "🎨 آرت جدید از " + memberLabel(member) + "\nشمارهٔ ارسال: " + row.id;
   const keypad = kb([[["✅ تأیید", "art_ok_" + row.id], ["❌ رد", "art_no_" + row.id]], [["✅ تأیید بدون نام", "art_nc_" + row.id]], [["⛔ مسدود کردن عضو", "art_b_" + member.id]]]);
