@@ -16,6 +16,19 @@ const GROUP_GUIDE = [
   "• هر آرت فقط با تأیید مالک منتشر می‌شود و نام‌کاربری تو زیرش می‌آید.",
   "• /سهمیه — سهمیهٔ باقی‌ماندهٔ من",
 ].join("\n");
+const OWNER_GROUP_GUIDE = [
+  "🎛 راهنمای مالک (آرت)",
+  "روی پیام عضو ریپلای کن و بنویس:",
+  "• /دسترسی ۲ — ۲ ارسال آرت به سهمیهٔ او اضافه می‌شود",
+  "• /حذف دسترسی — سهمیه صفر می‌شود",
+  "• /مسدود — مسدود دائمی؛ /مسدود ۲ روز یا /مسدود ۳ ساعت — موقت",
+  "• /انبن — رفع مسدودیت",
+  "بدون ریپلای: همین دستورها با @یوزرنیم یا #شماره (مثلاً /دسترسی @name ۲)",
+  "• /لیست — فهرست اعضا با سهمیه و وضعیت",
+  "• /سهمیه — سهمیهٔ خودت؛ /راهنما — این راهنما (برای بقیه راهنمای عضو)",
+  "در پیوی ربات: همین دستورها + /لیست_ارسال (آرت‌های در انتظار) و /پیگیری @یوزر",
+  "هر آرت در پیوی با دکمه‌های تأیید / رد / تأیید بدون نام می‌آید.",
+].join("\n");
 let groupTableReady = false;
 
 async function rb(env, method, payload) {
@@ -99,6 +112,8 @@ export async function handleArtGroup(env, ctx, ev) {
       await sayAbout(who, (tag) => "🎟️ " + tag + " سهمیهٔ ارسال آرت تو: " + Number((mine && mine.quota) || 0) + " ارسال");
       return true;
     }
+    const guideOwner = (await env.DB.prepare("SELECT value FROM panel_state WHERE key = 'owner_user_guid'").first())?.value || "";
+    if (guideOwner && safeEqual(guideOwner, ev.sender)) { await send(OWNER_GROUP_GUIDE); return true; }
     const first = await env.DB.prepare("INSERT OR IGNORE INTO panel_events(event_key) VALUES(?)").bind("artguide|" + ev.chat + "|" + Math.floor(Date.now() / 120000)).run();
     if (first.meta?.changes === 1) await send(GROUP_GUIDE);
     return true;

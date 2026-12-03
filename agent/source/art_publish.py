@@ -113,6 +113,25 @@ def _api(env: dict, path: str, payload: dict) -> dict:
     return _json_call(base + path, payload, {"Authorization": "Bearer " + env["AGENT_API_TOKEN"]})
 
 
+def _get_json(env: dict, path: str) -> dict:
+    request = urllib.request.Request(
+        env["AGENT_API_BASE_URL"].rstrip("/") + path,
+        headers={"Authorization": "Bearer " + env["AGENT_API_TOKEN"], "Accept": "application/json",
+                 "User-Agent": "rubika-agent-brain/1.0"},
+    )
+    with urllib.request.urlopen(request, timeout=30) as response:
+        return json.loads(response.read(1024 * 1024).decode("utf-8"))
+
+
+def publishing_allowed(env: dict) -> bool:
+    """Fail closed: emergency pause, bot power off, or an unreadable state all stop publishing."""
+    try:
+        control = _get_json(env, "/api/brain/publishing-control")
+    except Exception:
+        return False
+    return control.get("ok") is True and control.get("paused") is not True and control.get("publishing_paused") is not True
+
+
 def run(env: dict, *, test: bool = False) -> int:
     if not test and not gate_is_open(env):
         print("art_gate_closed")
@@ -121,6 +140,9 @@ def run(env: dict, *, test: bool = False) -> int:
     if not channel or not env.get("RUBIKA_TOKEN"):
         print("art_missing_channel_or_token")
         return 1
+    if not test and not publishing_allowed(env):
+        print("art_publishing_paused_or_unknown")
+        return 0
     if not test:
         day_key = datetime.now(timezone.utc).strftime("%Y-%m-%d")
         sent_today = _api(env, "/api/art/stats", {"day": day_key}).get("published_today", 0)

@@ -38,6 +38,23 @@ class ArtPublishTest(unittest.TestCase):
             self.assertTrue(png.startswith(b"\x89PNG\r\n\x1a\n"), fmt)
             self.assertEqual(Image.open(io.BytesIO(png)).size, (64, 48))
 
+    def test_pause_or_unreadable_state_blocks_publishing(self):
+        original = ap._get_json
+        try:
+            for payload in ({"ok": True, "paused": True}, {"ok": False}, {"ok": True, "paused": False, "publishing_paused": True}):
+                ap._get_json = lambda env, path, payload=payload: payload
+                self.assertFalse(ap.publishing_allowed({}))
+            ap._get_json = lambda env, path: {"ok": True, "paused": False}
+            self.assertTrue(ap.publishing_allowed({}))
+
+            def boom(env, path):
+                raise OSError("network")
+
+            ap._get_json = boom
+            self.assertFalse(ap.publishing_allowed({}))
+        finally:
+            ap._get_json = original
+
     def test_closed_gate_does_nothing(self):
         self.assertEqual(ap.run({}), 0)
 
