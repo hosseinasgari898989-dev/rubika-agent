@@ -52,7 +52,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install Python dependencies
-        run: python -m pip install --disable-pip-version-check -r requirements.txt
+        run: python -m pip install --disable-pip-version-check -c requirements-lock.txt -r requirements.txt
 
       - name: Install ffmpeg
         run: |

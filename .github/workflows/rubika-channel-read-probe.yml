@@ -28,6 +28,6 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install the pinned Rubka client
-        run: python -m pip install --disable-pip-version-check "rubka==8.1.7" "Pillow>=10,<13"
+        run: python -m pip install --disable-pip-version-check -c requirements-lock.txt "rubka==8.1.7" "Pillow>=10,<13"
       - name: Read-only get_me and get_chat probe (TEST and MAIN)
         run: python -m agent.brain.channel_read_probe

@@ -33,7 +33,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install pinned dependencies
-        run: python -m pip install --disable-pip-version-check -r requirements.txt
+        run: python -m pip install --disable-pip-version-check -c requirements-lock.txt -r requirements.txt
       - name: Install ffmpeg with libass for real subtitle render tests
         run: |
           sudo apt-get update -qq

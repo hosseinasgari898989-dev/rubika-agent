@@ -34,7 +34,7 @@ jobs:
 
       - name: Install public metadata dependencies
         run: |
-          python -m pip install --disable-pip-version-check "requests>=2.31,<3" "yt-dlp==2026.08.19"
+          python -m pip install --disable-pip-version-check -c requirements-lock.txt "requests>=2.31,<3" "yt-dlp==2026.08.19"
 
       - name: Test public X profile metadata using yt-dlp without login
         shell: bash

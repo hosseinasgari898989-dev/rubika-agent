@@ -80,7 +80,7 @@ jobs:
           version: "9.6.0"
 
       - name: Install project dependencies
-        run: python -m pip install --disable-pip-version-check -r requirements.txt
+        run: python -m pip install --disable-pip-version-check -c requirements-lock.txt -r requirements.txt
 
       - name: Ensure ffprobe is available
         run: |
