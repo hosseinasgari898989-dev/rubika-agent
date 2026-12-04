@@ -1,0 +1,168 @@
+"""Group media downloader worker: claims queued jobs from the Worker, downloads ONE Instagram/TikTok video per job
+with yt-dlp, uploads it to Rubika and replies to the member's message in the group. The Worker owns every
+status message and the file_id cache; this script never edits group messages itself."""
+from __future__ import annotations
+
+import glob
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import time
+from urllib.parse import urlsplit
+
+from agent.source.art_publish import _api, _rubika, _upload, publishing_allowed
+
+ALLOWED_HOSTS = {
+    "instagram.com", "www.instagram.com", "m.instagram.com", "instagr.am", "www.instagr.am",
+    "tiktok.com", "www.tiktok.com", "m.tiktok.com", "vm.tiktok.com", "vt.tiktok.com",
+}
+MAX_JOBS_PER_RUN = 3
+RUN_BUDGET_SECONDS = 600
+MAX_DURATION_SECONDS = 600
+VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{5,30}$")
+
+
+def max_bytes(env: dict) -> int:
+    raw = env.get("RUBIKA_DL_MAX_MB", "")
+    mb = int(raw) if raw.isdigit() else 45
+    return min(100, max(5, mb)) * 1024 * 1024
+
+
+def valid_url(url: str) -> bool:
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return False
+    return parts.scheme == "https" and (parts.hostname or "").lower() in ALLOWED_HOSTS
+
+
+def is_instagram(url: str) -> bool:
+    return (urlsplit(url).hostname or "").lower().endswith(("instagram.com", "instagr.am"))
+
+
+def classify(stderr: str) -> str:
+    text = (stderr or "").lower()
+    if "does not pass filter" in text or "does not pass the filter" in text:
+        return "too_long"
+    if "larger than max-filesize" in text or "file is larger" in text:
+        return "too_large"
+    if any(word in text for word in ("login required", "log in", "sign in", "cookies", "rate-limit", "rate limit", "private")):
+        return "login_required"
+    if any(word in text for word in ("unavailable", "not found", "404", "removed", "no video")):
+        return "unavailable"
+    return "download_failed"
+
+
+def download(url: str, workdir: str, env: dict) -> tuple[str | None, str | None, str]:
+    """Returns (video_path, video_id, error_code). error_code is '' on success."""
+    command = [
+        sys.executable, "-m", "yt_dlp", "--no-playlist", "--no-warnings", "--socket-timeout", "20", "--retries", "2",
+        "--max-filesize", str(max_bytes(env)), "--match-filter", "duration<=?" + str(MAX_DURATION_SECONDS),
+        "-f", "bv*[vcodec^=avc1]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b", "--merge-output-format", "mp4",
+        "--print-to-file", "%(id)s", os.path.join(workdir, "id.txt"),
+        "-o", os.path.join(workdir, "video.%(ext)s"),
+    ]
+    cookies = env.get("DL_INSTAGRAM_COOKIES", "")
+    if cookies and is_instagram(url):
+        cookie_path = os.path.join(workdir, "cookies.txt")
+        with open(os.open(cookie_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as handle:
+            handle.write(cookies)
+        command += ["--cookies", cookie_path]
+    command += ["--", url]
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=300)
+    except subprocess.TimeoutExpired:
+        return None, None, "download_failed"
+    videos = sorted(glob.glob(os.path.join(workdir, "video.*")))
+    video = next((path for path in videos if path.endswith(".mp4")), videos[0] if videos else None)
+    if not video:
+        return None, None, classify(result.stderr)
+    if os.path.getsize(video) > max_bytes(env) or os.path.getsize(video) == 0:
+        return None, None, "too_large"
+    video_id = None
+    try:
+        with open(os.path.join(workdir, "id.txt"), encoding="utf-8") as handle:
+            candidate = handle.read().strip().splitlines()[0]
+        video_id = candidate if VIDEO_ID_RE.fullmatch(candidate) or re.fullmatch(r"\d{8,25}", candidate) else None
+    except (OSError, IndexError):
+        video_id = None
+    return video, video_id, ""
+
+
+def resolved_key(url: str, video_id: str | None) -> str | None:
+    if not video_id:
+        return None
+    return ("ig:" if is_instagram(url) else "tt:") + video_id
+
+
+def process(env: dict, item: dict) -> str:
+    job_id = int(item["id"])
+    url = str(item.get("url") or "")
+    mark = lambda payload: _api(env, "/api/dl/mark", {"id": job_id, **payload})  # noqa: E731
+    if not valid_url(url):
+        mark({"status": "failed", "error": "invalid_url"})
+        return "invalid_url"
+    token = env["RUBIKA_TOKEN"]
+    with tempfile.TemporaryDirectory(prefix="dl") as workdir:
+        video, video_id, error = download(url, workdir, env)
+        if error or not video:
+            mark({"status": "failed", "error": error or "download_failed"})
+            return error or "download_failed"
+        try:
+            with open(video, "rb") as handle:
+                body = handle.read()
+            upload_url = _rubika(token, "requestSendFile", {"type": "Video"}).get("upload_url")
+            file_id = _upload(str(upload_url), body, "video.mp4")
+        except Exception as exc:  # nothing was posted yet, so the member may retry
+            mark({"status": "failed", "error": "upload_failed"})
+            return "upload_failed:" + type(exc).__name__
+    if not mark({"status": "sending"}).get("updated"):
+        return "job_no_longer_running"  # expired meanwhile: never post for an expired job
+    try:
+        _rubika(token, "sendFile", {"chat_id": item["chat_id"], "file_id": file_id, "reply_to_message_id": item["reply_mid"]})
+    except Exception as exc:  # the post may or may not exist: never retry automatically
+        mark({"status": "uncertain"})
+        return "send_uncertain:" + type(exc).__name__
+    payload = {"status": "done", "file_id": file_id}
+    key = resolved_key(url, video_id)
+    if key:
+        payload["resolved_key"] = key
+    try:
+        mark(payload)
+    except Exception:
+        return "sent_mark_failed"  # the Worker turns a stuck "sending" job into "uncertain" later
+    return "sent"
+
+
+def run(env: dict) -> int:
+    for name in ("AGENT_API_BASE_URL", "AGENT_API_TOKEN", "RUBIKA_TOKEN"):
+        if not env.get(name):
+            print("dl_missing_" + name.lower())
+            return 1
+    if not publishing_allowed(env):
+        print("dl_paused_or_unknown")
+        return 0
+    started = time.monotonic()
+    handled = 0
+    while handled < MAX_JOBS_PER_RUN and time.monotonic() - started < RUN_BUDGET_SECONDS:
+        item = _api(env, "/api/dl/next", {}).get("item")
+        if not item:
+            break
+        handled += 1
+        try:
+            print("dl_job", item.get("id"), process(env, item))
+        except Exception as exc:  # keep draining: one broken job must not block the rest
+            print("dl_job_error", item.get("id"), type(exc).__name__)
+    if handled == 0:
+        print("dl_queue_empty")
+    return 0
+
+
+def main() -> int:
+    return run(dict(os.environ))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

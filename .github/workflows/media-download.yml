@@ -1,0 +1,41 @@
+name: Media download
+
+on:
+  # Started by the Worker (group "/ <link>" requests); the Worker gate dl_enabled decides whether it is ever dispatched.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rubika-agent-media-download
+  cancel-in-progress: false
+
+jobs:
+  download:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      AGENT_API_BASE_URL: https://rubika-agent.h98609294.workers.dev
+      AGENT_API_TOKEN: ${{ secrets.AGENT_API_TOKEN }}
+      RUBIKA_TOKEN: ${{ secrets.RUBIKA_TOKEN }}
+      DL_INSTAGRAM_COOKIES: ${{ secrets.DL_INSTAGRAM_COOKIES }}
+      RUBIKA_DL_MAX_MB: ${{ vars.RUBIKA_DL_MAX_MB || '' }}
+    steps:
+      - name: Check out the automation code
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install downloader
+        # Unpinned on purpose: Instagram/TikTok extractors break every few weeks and need the newest yt-dlp.
+        run: python -m pip install yt-dlp
+
+      - name: Download queued videos
+        run: python -m agent.source.media_download

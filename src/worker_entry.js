@@ -3,11 +3,16 @@
 import base from "./index.js";
 import { handleArtEvent } from "./art_intake.js";
 import { handleArtApi } from "./art_api.js";
+import { handleDlApi } from "./dl_api.js";
 
 export default {
   async fetch(request, env, ctx) {
     try {
       const pathname = new URL(request.url).pathname;
+      if (pathname.startsWith("/api/dl/")) {
+        const dlResponse = await handleDlApi(request, env);
+        if (dlResponse) return dlResponse;
+      }
       if (pathname.startsWith("/api/art/")) {
         const apiResponse = await handleArtApi(request, env);
         if (apiResponse) return apiResponse;
