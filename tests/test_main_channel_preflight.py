@@ -321,7 +321,7 @@ class MainChannelPreflightTests(unittest.TestCase):
             / ".github" / "workflows" / "rubika-main-channel-preflight.yml"
         ).read_text(encoding="utf-8")
         expected_install = (
-            'run: python -m pip install --disable-pip-version-check '
+            'run: python -m pip install --disable-pip-version-check -c requirements-lock.txt '
             '"rubka==8.1.7" "Pillow>=10,<13"'
         )
         install_lines = [
