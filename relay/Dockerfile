@@ -10,7 +10,8 @@ RUN apt-get update \
 
 WORKDIR /app
 COPY requirements.txt /app/requirements.txt
-RUN python -m pip install --disable-pip-version-check -r /app/requirements.txt
+COPY requirements-lock.txt /app/requirements-lock.txt
+RUN python -m pip install --disable-pip-version-check -c /app/requirements-lock.txt -r /app/requirements.txt
 
 COPY relay /app/relay
 EXPOSE 10000
