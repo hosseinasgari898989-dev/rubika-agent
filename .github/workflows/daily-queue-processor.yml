@@ -116,7 +116,7 @@ jobs:
 
       - name: Install project Python dependencies
         id: install_python_dependencies
-        run: python -m pip install --disable-pip-version-check -r requirements.txt
+        run: python -m pip install --disable-pip-version-check -c requirements-lock.txt -r requirements.txt
 
       - name: Verify Rubika bot and TEST destination without sending a message
         id: rubika_destination_check
