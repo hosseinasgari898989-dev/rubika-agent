@@ -85,7 +85,7 @@ jobs:
 
       - name: Install project requirements
         id: install_requirements
-        run: python -m pip install --disable-pip-version-check -r requirements.txt
+        run: python -m pip install --disable-pip-version-check -c requirements-lock.txt -r requirements.txt
 
       - name: Install FFmpeg for the complete repository test suite
         id: install_ffmpeg
