@@ -4,6 +4,7 @@
 import { normalize, isPrivateChat, hookSecret, safeEqual } from "./owner_panel.js";
 import { handleArtGroup, memberByGuid, membersText } from "./art_group.js";
 import { sendIdCard, sendIdList } from "./art_ids.js";
+import { handleDlGroup, parseDlOwnerCommand, runDlOwnerCommand } from "./dl_intake.js";
 import { MAX_QUOTA, clampQuota, durationLabel, extractFile, isImageFile, memberLabel, parseOwnerCommand } from "./art_logic.js";
 
 const RUBIKA_API = "https://botapi.rubika.ir/v3";
@@ -346,13 +347,18 @@ export async function handleArtEvent(env, ctx, request) {
   try { body = await request.clone().json(); } catch { return false; }
   const ev = normalize(body);
   if (!ev || ev.botAuthored) return false;
-  if (!isPrivateChat(ev)) return handleArtGroup(env, ctx, ev);
+  if (!isPrivateChat(ev)) return (await handleDlGroup(env, ctx, ev)) || handleArtGroup(env, ctx, ev);
   const file = ev.kind === "text" ? extractFile(body) : null;
   await ensureTables(env);
   await ensureBotCommands(env);
   const ownerChat = await getOwnerChat(env);
   const role = await roleOf(env, ev.chat, ownerChat);
   if (role.isOwner) {
+    const dlCmd = ev.kind === "text" ? parseDlOwnerCommand(ev.text) : null;
+    if (dlCmd) {
+      if (await firstSeen(env, "dlcmd|" + ev.chat + "|" + ev.mid)) ctx.waitUntil(runDlOwnerCommand(env, dlCmd).then((out) => say(env, ev.chat, out)).catch(() => {}));
+      return true;
+    }
     const isArt = (ev.kind === "click" && /^art_/.test(ev.button || "")) || (ev.kind === "text" && parseOwnerCommand(ev.text));
     if (!isArt) return false;
     if (!(await firstSeen(env, "art|" + ev.chat + "|" + (ev.mid || ev.button) + "|" + ev.kind + "|" + (ev.kind === "click" ? Math.floor(Date.now() / 4000) : 0)))) return true;
