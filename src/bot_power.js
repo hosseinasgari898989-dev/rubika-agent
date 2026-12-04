@@ -13,6 +13,7 @@ export const BOT_POWER_WORKFLOWS = Object.freeze([
   "mob-x-news-production.yml",
   "owner-daily-digest.yml",
   "owner-digest-refresh.yml",
+  "media-download.yml",
 ]);
 
 export async function isBotOff(db) {

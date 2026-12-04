@@ -6055,7 +6055,7 @@ const screenStatuses = ["queued", "processing", "sent", "failed", "uncertain", "
   }
 }
 
-// Bot power switch: OFF sets flags then disables the 6 scheduled workflows; ON re-enables them.
+// Bot power switch: OFF sets flags then disables the 7 scheduled workflows; ON re-enables them.
 {
   const db = {
     prepare() { return { bind(...args) { return { args }; } }; },
@@ -6067,11 +6067,11 @@ const screenStatuses = ["queued", "processing", "sent", "failed", "uncertain", "
   const off = await botPower.setBotPower(env, false, fakeFetch);
   assert.equal(off.ok, true);
   assert.equal(off.bot_off, true);
-  assert.equal(off.results.length, 6);
+  assert.equal(off.results.length, 7);
   assert.ok(calls.every((call) => call.method === "PUT" && call.url.endsWith("/disable")));
   const on = await botPower.setBotPower(env, true, fakeFetch);
   assert.equal(on.bot_off, false);
-  assert.ok(calls.slice(6).every((call) => call.url.endsWith("/enable")));
+  assert.ok(calls.slice(7).every((call) => call.url.endsWith("/enable")));
   assert.equal(await botPower.isBotOff({ prepare: () => ({ bind: () => ({ first: async () => ({ value: "true" }) }) }) }), true);
 }
 
