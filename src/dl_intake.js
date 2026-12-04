@@ -1,0 +1,236 @@
+// Group media downloader, STEP 2: Worker intake. A member sends "/ <link>" in the Poppy group; this module
+// validates it, applies the gates and limits, answers from the file_id cache at zero cost, or creates a job,
+// replies with a status message and dispatches the GitHub Actions workflow media-download.yml (step 3 builds it).
+// Only tiny operational rows live in D1 (jobs, cache of Rubika file_ids, per-member limit). No media is stored.
+import { parseDownloadRequest } from "./dl_links.js";
+
+const RUBIKA_API = "https://botapi.rubika.ir/v3";
+const DEFAULT_GROUP = "g0HOrsP0541eac40b98b1ac48a542eac";
+const WORKFLOW = "media-download.yml";
+const LIMIT_MS = 10 * 60 * 1000;
+const WINDOW_MS = 30 * 60 * 1000;
+const MAX_ACTIVE = 3;
+const DEFAULT_DAILY_CAP = 40;
+const KEEP_MS = 3 * 24 * 3600 * 1000;
+const te = new TextEncoder();
+
+const ERRORS = {
+  invalid_link: "❌ لینک معتبر نیست.",
+  unsupported_platform: "❌ فقط لینک اینستاگرام و تیک‌تاک پشتیبانی می‌شود.",
+  instagram_stories_unsupported: "❌ استوری و هایلایت اینستاگرام پشتیبانی نمی‌شود.",
+  instagram_unsupported_type: "❌ این نوع لینک اینستاگرام پشتیبانی نمی‌شود؛ لینک پست، ریل یا IGTV بفرست.",
+  tiktok_photo_unsupported: "❌ پست عکس تیک‌تاک پشتیبانی نمی‌شود؛ فقط ویدیو.",
+  tiktok_unsupported_type: "❌ این نوع لینک تیک‌تاک پشتیبانی نمی‌شود؛ لینک ویدیو بفرست.",
+  multiple_links: "❌ در هر پیام فقط یک لینک بفرست.",
+};
+const faNum = (n) => String(n).replace(/[0-9]/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[Number(d)]);
+
+function safeEqual(a, b) {
+  const x = te.encode(String(a ?? ""));
+  const y = te.encode(String(b ?? ""));
+  let d = x.length ^ y.length;
+  const n = Math.max(x.length, y.length);
+  for (let i = 0; i < n; i++) d |= (x[i] ?? 0) ^ (y[i] ?? 0);
+  return d === 0;
+}
+
+// Never throws: returns { ok, data }.
+async function rb(env, method, payload) {
+  try {
+    const res = await fetch(RUBIKA_API + "/" + env.RUBIKA_TOKEN + "/" + method, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify(payload), signal: AbortSignal.timeout(10000),
+    });
+    const data = await res.json().catch(() => null);
+    return { ok: res.ok && data && data.status === "OK", data };
+  } catch { return { ok: false, data: null }; }
+}
+
+let tablesReady = false;
+export async function ensureDlTables(env) {
+  if (tablesReady) return;
+  await env.DB.batch([
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS dl_jobs (id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL, platform TEXT, canonical TEXT NOT NULL, needs_resolve INTEGER NOT NULL DEFAULT 0, chat_id TEXT NOT NULL, reply_mid TEXT NOT NULL, status_mid TEXT, sender TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'queued', error TEXT, file_id TEXT, tries INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, claimed_at INTEGER, done_at INTEGER)"),
+    env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_dl_jobs_status ON dl_jobs(status, created_at)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS dl_cache (key TEXT PRIMARY KEY, file_id TEXT NOT NULL, created_at INTEGER NOT NULL)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS dl_members (user_guid TEXT PRIMARY KEY, last_at INTEGER NOT NULL)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS art_group_msgs (chat_id TEXT NOT NULL, message_id TEXT NOT NULL, sender TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (chat_id, message_id))"),
+  ]);
+  tablesReady = true;
+}
+export function resetDlTablesFlagForTests() { tablesReady = false; }
+
+const getState = async (env, key) => (await env.DB.prepare("SELECT value FROM panel_state WHERE key = ?").bind(key).first())?.value ?? "";
+const setState = (env, key, value) => env.DB.prepare("INSERT INTO panel_state(key,value,updated_at) VALUES(?,?,datetime('now')) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at").bind(key, String(value)).run();
+async function firstSeen(env, key) {
+  const r = await env.DB.prepare("INSERT OR IGNORE INTO panel_events(event_key) VALUES(?)").bind(key).run();
+  return r.meta?.changes === 1;
+}
+
+// ---------- owner command: /دانلود روشن | خاموش | وضعیت   (also /dl on|off|status)
+export function parseDlOwnerCommand(text) {
+  const m = /^\/(?:دانلود|dl)(?:\s+(\S+))?\s*$/i.exec(String(text || "").trim());
+  if (!m) return null;
+  const arg = (m[1] || "وضعیت").toLowerCase();
+  if (["روشن", "on"].includes(arg)) return { action: "on" };
+  if (["خاموش", "off"].includes(arg)) return { action: "off" };
+  if (["وضعیت", "status"].includes(arg)) return { action: "status" };
+  return null;
+}
+
+export async function runDlOwnerCommand(env, cmd) {
+  await ensureDlTables(env);
+  if (cmd.action === "on" || cmd.action === "off") await setState(env, "dl_enabled", cmd.action === "on" ? "true" : "false");
+  const on = (await getState(env, "dl_enabled")) === "true";
+  const off = (await getState(env, "bot_off")) === "true" || (await getState(env, "publishing_paused")) === "true";
+  const day = new Date().toISOString().slice(0, 10) + "T00:00:00.000Z";
+  const count = async (sql, ...args) => Number((await env.DB.prepare(sql).bind(...args).first())?.c || 0);
+  const today = await count("SELECT COUNT(*) AS c FROM dl_jobs WHERE created_at >= ?", Date.parse(day));
+  const active = await count("SELECT COUNT(*) AS c FROM dl_jobs WHERE status IN ('queued','running') AND created_at > ?", Date.now() - WINDOW_MS);
+  const cached = await count("SELECT COUNT(*) AS c FROM dl_cache");
+  return [
+    "📥 دانلودر گروه: " + (on ? "✅ روشن" : "⛔ خاموش"),
+    off ? "⚠️ ربات خاموش است یا انتشار متوقف شده؛ تا برداشتن آن، دانلود انجام نمی‌شود." : null,
+    "• امروز: " + faNum(today) + " از سقف " + faNum(dailyCap(env)) + " | در جریان: " + faNum(active) + " | کش: " + faNum(cached),
+    "• محدودیت: هر عضو هر ۱۰ دقیقه یک دانلود (مالک معاف)",
+    "• دستورها: /دانلود روشن — /دانلود خاموش — /دانلود وضعیت",
+  ].filter(Boolean).join("\n");
+}
+
+function dailyCap(env) {
+  const n = Number(env.RUBIKA_DL_DAILY_CAP);
+  return Number.isInteger(n) && n >= 1 && n <= 200 ? n : DEFAULT_DAILY_CAP;
+}
+
+// ---------- GitHub Actions dispatch (same token/endpoint pattern as dispatchMobXWorkflow in owner_panel.js)
+export async function dispatchDlWorkflow(env) {
+  const token = typeof env?.GITHUB_DISPATCH_TOKEN === "string" ? env.GITHUB_DISPATCH_TOKEN.trim() : "";
+  if (!token) return { ok: false, error: "github_dispatch_not_configured" };
+  const endpoint = "https://api.github.com/repos/hosseinasgari898989-dev/rubika-agent/actions/workflows/" + WORKFLOW + "/dispatches";
+  let error = "github_dispatch_network";
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    try {
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          "User-Agent": "rubika-agent-worker", Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28",
+          Authorization: "Bearer " + token, "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ ref: "main" }),
+        signal: AbortSignal.timeout(4000),
+      });
+      if (res.ok) return { ok: true };
+      const status = Number(res.status) || 0;
+      error = "github_dispatch_http_" + (status || "unknown");
+      if (status !== 429 && status < 500) break;
+    } catch (e) {
+      error = e && (e.name === "TimeoutError" || e.name === "AbortError") ? "github_dispatch_timeout" : "github_dispatch_network";
+    }
+    if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 150));
+  }
+  return { ok: false, error };
+}
+
+async function remember(env, ev) {
+  await env.DB.prepare("INSERT OR REPLACE INTO art_group_msgs (chat_id, message_id, sender, created_at) VALUES (?, ?, ?, ?)").bind(ev.chat, ev.mid, ev.sender, Date.now()).run();
+}
+
+async function expireStale(env, now) {
+  const rows = (await env.DB.prepare("UPDATE dl_jobs SET status = 'expired', done_at = ? WHERE status IN ('queued','running') AND created_at < ? RETURNING chat_id, status_mid")
+    .bind(now, now - WINDOW_MS).all()).results || [];
+  for (const r of rows.slice(0, 5)) {
+    if (r.status_mid) await rb(env, "editMessageText", { chat_id: r.chat_id, message_id: r.status_mid, text: "❌ زمان آماده‌سازی تمام شد؛ دوباره امتحان کن." });
+  }
+  if (Math.random() < 0.02) {
+    await env.DB.prepare("DELETE FROM dl_jobs WHERE done_at IS NOT NULL AND done_at < ?").bind(now - 7 * 24 * 3600 * 1000).run();
+    await env.DB.prepare("DELETE FROM art_group_msgs WHERE created_at < ?").bind(now - KEEP_MS).run();
+  }
+}
+
+async function processRequest(env, ev, req, isOwner) {
+  await ensureDlTables(env);
+  const reply = (text) => rb(env, "sendMessage", { chat_id: ev.chat, text, reply_to_message_id: ev.mid });
+  const throttled = async (bucket, text) => { if (await firstSeen(env, bucket)) await reply(text); };
+  const now = Date.now();
+  const minute = Math.floor(now / 60000);
+  // Gates (fail-closed: a D1 error throws and nothing happens).
+  if ((await getState(env, "dl_enabled")) !== "true") { await throttled("dloff|" + ev.chat + "|" + Math.floor(now / 600000), "📥 دانلودر گروه فعلاً غیرفعال است."); return; }
+  if ((await getState(env, "bot_off")) === "true" || (await getState(env, "publishing_paused")) === "true") {
+    await throttled("dlpause|" + ev.chat + "|" + Math.floor(now / 600000), "⛔ ربات فعلاً متوقف است؛ دانلود انجام نمی‌شود.");
+    return;
+  }
+  if (!req.ok) { await throttled("dlerr|" + ev.sender + "|" + minute, ERRORS[req.reason] || ERRORS.invalid_link); return; }
+  await expireStale(env, now);
+  // Per-member limit: 1 download per 10 minutes (owner exempt). The UPSERT is atomic.
+  if (!isOwner) {
+    const got = await env.DB.prepare("INSERT INTO dl_members(user_guid, last_at) VALUES(?, ?) ON CONFLICT(user_guid) DO UPDATE SET last_at = excluded.last_at WHERE dl_members.last_at <= ? RETURNING last_at")
+      .bind(ev.sender, now, now - LIMIT_MS).first();
+    if (!got) {
+      const row = await env.DB.prepare("SELECT last_at FROM dl_members WHERE user_guid = ?").bind(ev.sender).first();
+      const mins = Math.max(1, Math.ceil((Number(row?.last_at || now) + LIMIT_MS - now) / 60000));
+      await throttled("dlwait|" + ev.sender + "|" + minute, "⏳ هر عضو هر ۱۰ دقیقه یک دانلود می‌تواند بگیرد؛ " + faNum(mins) + " دقیقهٔ دیگر دوباره امتحان کن.");
+      return;
+    }
+  }
+  const refund = async () => { if (!isOwner) await env.DB.prepare("UPDATE dl_members SET last_at = 0 WHERE user_guid = ?").bind(ev.sender).run(); };
+  // Cache: the video was already uploaded to Rubika once, so resending its file_id costs nothing.
+  const hit = await env.DB.prepare("SELECT file_id FROM dl_cache WHERE key = ?").bind(req.key).first();
+  if (hit) {
+    const sent = await rb(env, "sendFile", { chat_id: ev.chat, file_id: hit.file_id, reply_to_message_id: ev.mid });
+    if (sent.ok) return;
+    await env.DB.prepare("DELETE FROM dl_cache WHERE key = ?").bind(req.key).run(); // stale file_id: fall through to a fresh download
+  }
+  const dup = await env.DB.prepare("SELECT id FROM dl_jobs WHERE key = ? AND status IN ('queued','running') AND created_at > ?").bind(req.key, now - WINDOW_MS).first();
+  if (dup) { await refund(); await throttled("dldup|" + req.key + "|" + minute, "⏳ این لینک همین حالا در حال آماده‌سازی است؛ چند دقیقهٔ دیگر دوباره بفرست."); return; }
+  const active = Number((await env.DB.prepare("SELECT COUNT(*) AS c FROM dl_jobs WHERE status IN ('queued','running') AND created_at > ?").bind(now - WINDOW_MS).first())?.c || 0);
+  if (active >= MAX_ACTIVE) { await refund(); await throttled("dlbusy|" + ev.chat + "|" + minute, "⏳ الان چند دانلود در جریان است؛ چند دقیقهٔ دیگر دوباره امتحان کن."); return; }
+  const dayStart = Date.parse(new Date(now).toISOString().slice(0, 10) + "T00:00:00.000Z");
+  const today = Number((await env.DB.prepare("SELECT COUNT(*) AS c FROM dl_jobs WHERE created_at >= ?").bind(dayStart).first())?.c || 0);
+  if (today >= dailyCap(env)) { await refund(); await throttled("dlcap|" + ev.chat + "|" + Math.floor(now / 3600000), "📥 سقف دانلود امروز پر شده؛ فردا دوباره امتحان کن."); return; }
+  const job = await env.DB.prepare("INSERT INTO dl_jobs (key, platform, canonical, needs_resolve, chat_id, reply_mid, sender, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'queued', ?) RETURNING id")
+    .bind(req.key, req.platform, req.canonical, req.needsResolve ? 1 : 0, ev.chat, ev.mid, ev.sender, now).first();
+  if (!job) { await refund(); return; }
+  const status = await reply("⏳ در حال آماده‌سازی ویدیو… (چند دقیقه طول می‌کشد)");
+  const statusMid = status.ok && status.data && status.data.data && typeof status.data.data.message_id === "string" ? status.data.data.message_id : "";
+  if (statusMid) await env.DB.prepare("UPDATE dl_jobs SET status_mid = ? WHERE id = ?").bind(statusMid, job.id).run();
+  const dispatched = await dispatchDlWorkflow(env);
+  if (dispatched.ok) return;
+  await env.DB.prepare("UPDATE dl_jobs SET status = 'failed', error = ?, done_at = ? WHERE id = ? AND status = 'queued'").bind(dispatched.error, Date.now(), job.id).run();
+  await refund();
+  if (statusMid) await rb(env, "editMessageText", { chat_id: ev.chat, message_id: statusMid, text: "❌ شروع دانلود ممکن نشد؛ کمی بعد دوباره امتحان کن." });
+  const ownerChat = (await env.DB.prepare("SELECT chat_id FROM panel_owner WHERE id = 1").first())?.chat_id || null;
+  if (ownerChat && (await firstSeen(env, "dldispfail|" + Math.floor(now / 3600000)))) {
+    await rb(env, "sendMessage", { chat_id: ownerChat, text: "⚠️ دانلودر: اجرای workflow شروع نشد (" + dispatched.error + "). اگر media-download.yml هنوز ساخته نشده، طبیعی است." });
+  }
+}
+
+// Returns true when the event was consumed (a downloader request or an owner command); false lets art see it.
+export async function handleDlGroup(env, ctx, ev) {
+  if (env.RUBIKA_DL_INTAKE === "off" || !env.DB || !env.RUBIKA_TOKEN) return false;
+  const group = env.RUBIKA_ART_GROUP_ID || DEFAULT_GROUP;
+  if (ev.kind !== "text" || !ev.mid || !ev.sender || !safeEqual(ev.chat, group)) return false;
+  const text = String(ev.text || "").trim();
+  if (!text.startsWith("/")) return false;
+  const ownerCmd = parseDlOwnerCommand(text);
+  const requestShape = text === "/" || /^\/\s/.test(text);
+  if (!ownerCmd && !requestShape) return false;
+  await ensureDlTables(env);
+  const ownerGuid = await getState(env, "owner_user_guid");
+  const isOwner = Boolean(ownerGuid) && safeEqual(ownerGuid, ev.sender);
+  if (ownerCmd) {
+    if (!isOwner) return false;
+    if (await firstSeen(env, "dlcmd|" + ev.chat + "|" + ev.mid)) {
+      ctx.waitUntil(runDlOwnerCommand(env, ownerCmd)
+        .then((out) => rb(env, "sendMessage", { chat_id: ev.chat, text: out, reply_to_message_id: ev.mid }))
+        .catch(() => {}));
+    }
+    return true;
+  }
+  const req = parseDownloadRequest(text);
+  if (!req.request) return false;
+  ctx.waitUntil(remember(env, ev).catch(() => {}));
+  if (req.silent) return true;
+  if (!(await firstSeen(env, "dl|" + ev.chat + "|" + ev.mid))) return true;
+  ctx.waitUntil(processRequest(env, ev, req, isOwner).catch(() => {}));
+  return true;
+}
