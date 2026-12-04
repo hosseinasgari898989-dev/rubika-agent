@@ -255,7 +255,7 @@ jobs:
               VENV_DIR="$HOME/.venvs/termux-docker"
               python -m venv "$VENV_DIR"
               export PATH="$VENV_DIR/bin:$PATH"
-              timeout 240s python -m pip install --disable-pip-version-check --retries 2 --timeout 20 requests yt-dlp==2026.08.19
+              timeout 240s python -m pip install --disable-pip-version-check --retries 2 --timeout 20 -c requirements-lock.txt requests yt-dlp==2026.08.19
               python --version
               python -c "import requests, yt_dlp; print(requests.__version__, yt_dlp.version.__version__)"
               timeout 90s python -m unittest discover -s tests -p "test_termux_sources.py" -v
