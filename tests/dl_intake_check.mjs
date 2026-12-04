@@ -23,6 +23,7 @@ function makeDB() {
   return { db, prepare, async batch(stmts) { for (const s of stmts) s._run(); return []; } };
 }
 
+const isGithub = (u) => new URL(u).hostname === "api.github.com";
 let calls = [];
 let dispatchStatus = 204;
 let sendFileOk = true;
@@ -31,13 +32,13 @@ globalThis.fetch = async (url, opts) => {
   const u = String(url);
   const body = opts && opts.body ? JSON.parse(opts.body) : {};
   calls.push({ url: u, body, headers: opts && opts.headers });
-  if (u.includes("api.github.com")) return new Response(dispatchStatus === 204 ? null : "{}", { status: dispatchStatus });
+  if (isGithub(u)) return new Response(dispatchStatus === 204 ? null : "{}", { status: dispatchStatus });
   if (u.includes("/sendFile") && !sendFileOk) return new Response(JSON.stringify({ status: "ERROR" }), { status: 200 });
   counter += 1;
   return new Response(JSON.stringify({ status: "OK", data: { message_id: "sm" + counter } }), { status: 200 });
 };
 const rubika = (m) => calls.filter((c) => c.url.includes("/" + m));
-const github = () => calls.filter((c) => c.url.includes("api.github.com"));
+const github = () => calls.filter((c) => isGithub(c.url));
 const texts = () => rubika("sendMessage").map((c) => c.body.text);
 
 async function fresh(extraEnv = {}) {
