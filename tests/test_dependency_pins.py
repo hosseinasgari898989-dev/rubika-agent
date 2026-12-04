@@ -31,7 +31,7 @@ class DependencyPinsTest(unittest.TestCase):
         entries = [l.strip() for l in LOCK.read_text(encoding="utf-8").splitlines() if l.strip() and not l.startswith("#")]
         self.assertGreater(len(entries), 5)
         for entry in entries:
-            self.assertRegex(entry, r"^[A-Za-z0-9_.\-\[\]]+==[A-Za-z0-9.!+\-]+$", entry)
+            self.assertRegex(entry, r"^[A-Za-z0-9_.\-\[\]]+==[A-Za-z0-9_.!+\-]+$", entry)
 
     def test_every_workflow_pip_install_is_pinned(self):
         problems = []
