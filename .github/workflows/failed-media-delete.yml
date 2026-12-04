@@ -25,7 +25,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install Python dependency
-        run: python -m pip install requests
+        run: python -m pip install -c requirements-lock.txt requests
 
       - name: Check required credentials without printing them
         env:
