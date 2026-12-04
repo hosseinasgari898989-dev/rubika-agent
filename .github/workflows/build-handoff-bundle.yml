@@ -40,7 +40,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/rubka-site" "$RUNNER_TEMP/handoff-output"
-          python -m pip install --no-deps --target "$RUNNER_TEMP/rubka-site" "rubka==8.1.7"
+          python -m pip install -c requirements-lock.txt --no-deps --target "$RUNNER_TEMP/rubka-site" "rubka==8.1.7"
           test -d "$RUNNER_TEMP/rubka-site/rubka"
 
       - name: Build handoff bundle and check for secrets
