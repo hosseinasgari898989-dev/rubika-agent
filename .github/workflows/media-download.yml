@@ -35,7 +35,7 @@ jobs:
 
       - name: Install downloader
         # Unpinned on purpose: Instagram/TikTok extractors break every few weeks and need the newest yt-dlp.
-        run: python -m pip install yt-dlp
+        run: python -m pip install -c requirements-lock.txt yt-dlp
 
       - name: Download queued videos
         run: python -m agent.source.media_download
