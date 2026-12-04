@@ -3,6 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import assert from "node:assert/strict";
 import { handleDlGroup, parseDlOwnerCommand, runDlOwnerCommand, resetDlTablesFlagForTests } from "../src/dl_intake.js";
 
+Math.random = () => 0.99; // keep the 2% random cleanup in dl_intake.js out of the checks (it made this test flaky)
 const GROUP = "g0HOrsP0541eac40b98b1ac48a542eac";
 const OWNER = "u0OWNER";
 
