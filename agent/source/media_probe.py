@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 from urllib.parse import urlsplit
@@ -20,7 +21,7 @@ MAX_URLS = 6
 
 
 def parse_urls(raw: str) -> list[str]:
-    return [line.strip() for line in (raw or "").splitlines() if line.strip()][:MAX_URLS]
+    return [part for part in re.split(r"[\s,]+", raw or "") if part][:MAX_URLS]
 
 
 def _entry_summary(entry: dict) -> dict:
@@ -90,14 +91,15 @@ def probe_cobalt(url: str, api_url: str, session=None) -> dict:
             api_url, json={"url": url, "videoQuality": "720", "filenameStyle": "basic"},
             headers={"Accept": "application/json", "Content-Type": "application/json"}, timeout=60,
         )
-        if response.status_code != 200:
-            return {"ok": False, "http": response.status_code}
+    except requests.RequestException:
+        return {"ok": False, "error": "unreachable"}
+    try:
         payload = response.json()
-    except (requests.RequestException, ValueError):
-        return {"ok": False, "error": "unreachable_or_invalid"}
-    if not isinstance(payload, dict):
-        return {"ok": False, "error": "invalid_response"}
-    return {"ok": True, **summarize_cobalt(payload)}
+    except ValueError:
+        payload = None
+    if not isinstance(payload, dict) or (response.status_code != 200 and payload.get("status") != "error"):
+        return {"ok": False, "http": response.status_code}
+    return {"ok": True, "http": response.status_code, **summarize_cobalt(payload)}
 
 
 def run(env: dict, runner=subprocess.run, session=None) -> int:

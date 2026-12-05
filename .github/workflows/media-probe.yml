@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       urls:
-        description: "Up to 6 Instagram/TikTok links, one per line (nothing is downloaded or sent)"
+        description: "Up to 6 Instagram/TikTok links separated by spaces (nothing is downloaded or sent)"
         required: true
         type: string
       use_cobalt:
