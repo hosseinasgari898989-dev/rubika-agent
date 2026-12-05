@@ -23,6 +23,7 @@ CAROUSEL = {"_type": "playlist", "extractor_key": "Instagram", "title": "c", "en
 class ProbeTests(unittest.TestCase):
     def test_parse_urls_limits_and_trims(self):
         self.assertEqual(probe.parse_urls(" a \n\n b\n"), ["a", "b"])
+        self.assertEqual(probe.parse_urls("a b,c  d"), ["a", "b", "c", "d"])
         self.assertEqual(len(probe.parse_urls("\n".join(["x"] * 20))), probe.MAX_URLS)
 
     def test_ytdlp_single_video_summary_has_no_url_or_caption_text(self):
@@ -61,6 +62,12 @@ class ProbeTests(unittest.TestCase):
         session = mock.Mock()
         session.post.return_value = mock.Mock(status_code=429)
         self.assertEqual(probe.probe_cobalt("u", "http://127.0.0.1:9000/", session), {"ok": False, "http": 429})
+
+    def test_cobalt_error_body_with_http_400_keeps_the_error_code(self):
+        session = mock.Mock()
+        session.post.return_value = mock.Mock(status_code=400, json=lambda: {"status": "error", "error": {"code": "error.api.content.post.unavailable"}})
+        out = probe.probe_cobalt("u", "http://127.0.0.1:9000/", session)
+        self.assertEqual((out["ok"], out["http"], out["status"], out["error"]), (True, 400, "error", "error.api.content.post.unavailable"))
 
     def test_run_prints_one_line_per_link_without_urls(self):
         out = io.StringIO()
