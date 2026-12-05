@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-05T11:35:49.441156+00:00",
+  "generated_at": "2026-12-05T12:02:54.757529+00:00",
   "source": "github_actions_termux_docker",
   "mode": "metadata_only_no_download_no_publish",
   "lifecycle": {
@@ -10,7 +10,7 @@
   },
   "summary": {
     "tiktok_candidates": 88,
-    "mob_official_candidates": 11,
+    "mob_official_candidates": 0,
     "mob_official_source": "Mob Entertainment official sources",
     "mob_official_method": "official_x_syndication_and_verified_seed_urls",
     "mob_official_birth_cutoff_rejected": 0,
@@ -58,8 +58,8 @@
         },
         "creator_trust_tier": "owner_selected",
         "published_at": "2026-12-04T21:00:00+00:00",
-        "view_count": 3363,
-        "like_count": 570,
+        "view_count": 3404,
+        "like_count": 576,
         "comment_count": 17,
         "share_count": null,
         "media_type": "video",
@@ -95,8 +95,8 @@
         },
         "creator_trust_tier": "owner_selected",
         "published_at": "2026-12-02T21:00:00+00:00",
-        "view_count": 31300,
-        "like_count": 6070,
+        "view_count": 31400,
+        "like_count": 6084,
         "comment_count": 92,
         "share_count": null,
         "media_type": "video",
@@ -132,8 +132,8 @@
         },
         "creator_trust_tier": "owner_selected",
         "published_at": "2026-11-30T20:40:00+00:00",
-        "view_count": 7148,
-        "like_count": 1389,
+        "view_count": 7168,
+        "like_count": 1392,
         "comment_count": 54,
         "share_count": null,
         "media_type": "video",
@@ -170,8 +170,8 @@
         "creator_trust_tier": "owner_selected",
         "published_at": "2026-11-27T20:40:00+00:00",
         "view_count": 40300,
-        "like_count": 6131,
-        "comment_count": 157,
+        "like_count": 6140,
+        "comment_count": 158,
         "share_count": null,
         "media_type": "video",
         "method": "termux_ytdlp_selected_creator_profile",
@@ -207,7 +207,7 @@
         "creator_trust_tier": "owner_selected",
         "published_at": "2026-11-25T20:40:00+00:00",
         "view_count": 12700,
-        "like_count": 1789,
+        "like_count": 1791,
         "comment_count": 60,
         "share_count": null,
         "media_type": "video",
@@ -243,9 +243,9 @@
         },
         "creator_trust_tier": "owner_selected",
         "published_at": "2026-11-23T21:25:21+00:00",
-        "view_count": 177700,
+        "view_count": 178000,
         "like_count": 27000,
-        "comment_count": 449,
+        "comment_count": 450,
         "share_count": null,
         "media_type": "video",
         "method": "termux_ytdlp_selected_creator_profile",
@@ -281,7 +281,7 @@
         "creator_trust_tier": "owner_selected",
         "published_at": "2026-11-21T20:40:00+00:00",
         "view_count": 28400,
-        "like_count": 3835,
+        "like_count": 3837,
         "comment_count": 109,
         "share_count": null,
         "media_type": "video",
@@ -318,7 +318,7 @@
         "creator_trust_tier": "owner_selected",
         "published_at": "2026-11-19T21:00:00+00:00",
         "view_count": 16200,
-        "like_count": 2700,
+        "like_count": 2701,
         "comment_count": 57,
         "share_count": null,
         "media_type": "video",
@@ -391,8 +391,8 @@
         },
         "creator_trust_tier": "owner_selected",
         "published_at": "2026-10-13T18:15:49+00:00",
-        "view_count": 32400,
-        "like_count": 2230,
+        "view_count": 32500,
+        "like_count": 2231,
         "comment_count": 17,
         "share_count": null,
         "media_type": "video",
@@ -650,7 +650,7 @@
         },
         "creator_trust_tier": "owner_selected",
         "published_at": "2026-12-03T18:05:11+00:00",
-        "view_count": 3586,
+        "view_count": 3587,
         "like_count": 210,
         "comment_count": 13,
         "share_count": null,
@@ -688,7 +688,7 @@
         "creator_trust_tier": "owner_selected",
         "published_at": "2026-11-27T14:57:37+00:00",
         "view_count": 35000,
-        "like_count": 5049,
+        "like_count": 5053,
         "comment_count": 163,
         "share_count": null,
         "media_type": "video",
@@ -724,8 +724,8 @@
         },
         "creator_trust_tier": "owner_selected",
         "published_at": "2026-11-23T17:37:24+00:00",
-        "view_count": 56500,
-        "like_count": 7682,
+        "view_count": 56600,
+        "like_count": 7686,
         "comment_count": 259,
         "share_count": null,
         "media_type": "video",
@@ -836,7 +836,7 @@
         "creator_trust_tier": "owner_selected",
         "published_at": "2026-10-22T19:09:19+00:00",
         "view_count": 38700,
-        "like_count": 4500,
+        "like_count": 4501,
         "comment_count": 81,
         "share_count": null,
         "media_type": "video",
@@ -945,7 +945,7 @@
         },
         "creator_trust_tier": "owner_selected",
         "published_at": "2026-11-25T23:01:51+00:00",
-        "view_count": 1824,
+        "view_count": 1828,
         "like_count": 156,
         "comment_count": 13,
         "share_count": null,
@@ -1050,7 +1050,7 @@
         "creator_trust_tier": "owner_selected",
         "published_at": "2026-11-21T21:56:39+00:00",
         "view_count": 13800,
-        "like_count": 1875,
+        "like_count": 1876,
         "comment_count": 63,
         "share_count": null,
         "media_type": "video",
@@ -1084,7 +1084,7 @@
         },
         "creator_trust_tier": "owner_selected",
         "published_at": "2026-11-19T21:22:02+00:00",
-        "view_count": 2094,
+        "view_count": 2096,
         "like_count": 244,
         "comment_count": 16,
         "share_count": null,
@@ -1119,8 +1119,8 @@
         },
         "creator_trust_tier": "owner_selected",
         "published_at": "2026-11-17T20:07:47+00:00",
-        "view_count": 15400,
-        "like_count": 1854,
+        "view_count": 15500,
+        "like_count": 1855,
         "comment_count": 71,
         "share_count": null,
         "media_type": "video",
@@ -1155,7 +1155,7 @@
         "creator_trust_tier": "owner_selected",
         "published_at": "2026-11-13T22:04:46+00:00",
         "view_count": 94200,
-        "like_count": 9467,
+        "like_count": 9469,
         "comment_count": 84,
         "share_count": null,
         "media_type": "video",
@@ -1227,8 +1227,8 @@
         },
         "creator_trust_tier": "owner_selected",
         "published_at": "2026-12-04T15:29:07+00:00",
-        "view_count": 4043,
-        "like_count": 442,
+        "view_count": 4109,
+        "like_count": 448,
         "comment_count": 24,
         "share_count": null,
         "media_type": "video",
@@ -1264,7 +1264,7 @@
         },
         "creator_trust_tier": "owner_selected",
         "published_at": "2026-12-03T15:01:39+00:00",
-        "view_count": 6589,
+        "view_count": 6607,
         "like_count": 867,
         "comment_count": 42,
         "share_count": null,
@@ -1302,7 +1302,7 @@
         "creator_trust_tier": "owner_selected",
         "published_at": "2026-12-02T15:04:39+00:00",
         "view_count": 11000,
-        "like_count": 1013,
+        "like_count": 1014,
         "comment_count": 40,
         "share_count": null,
         "media_type": "video",
@@ -1338,8 +1338,8 @@
         },
         "creator_trust_tier": "owner_selected",
         "published_at": "2026-12-01T15:16:07+00:00",
-        "view_count": 48400,
-        "like_count": 7673,
+        "view_count": 48500,
+        "like_count": 7681,
         "comment_count": 221,
         "share_count": null,
         "media_type": "video",
@@ -1376,7 +1376,7 @@
         "creator_trust_tier": "owner_selected",
         "published_at": "2026-11-30T15:01:27+00:00",
         "view_count": 14200,
-        "like_count": 2920,
+        "like_count": 2923,
         "comment_count": 49,
         "share_count": null,
         "media_type": "video",
@@ -1449,8 +1449,8 @@
         },
         "creator_trust_tier": "owner_selected",
         "published_at": "2026-11-26T15:34:26+00:00",
-        "view_count": 13800,
-        "like_count": 2431,
+        "view_count": 13900,
+        "like_count": 2432,
         "comment_count": 57,
         "share_count": null,
         "media_type": "video",
@@ -1486,7 +1486,7 @@
         },
         "creator_trust_tier": "owner_selected",
         "published_at": "2026-11-25T15:25:41+00:00",
-        "view_count": 98500,
+        "view_count": 98600,
         "like_count": 17600,
         "comment_count": 186,
         "share_count": null,
@@ -1520,8 +1520,8 @@
         },
         "creator_trust_tier": "owner_selected",
         "published_at": "2026-12-01T17:00:00+00:00",
-        "view_count": 6881,
-        "like_count": 981,
+        "view_count": 6892,
+        "like_count": 982,
         "comment_count": 32,
         "share_count": null,
         "media_type": "video",
@@ -1554,7 +1554,7 @@
         },
         "creator_trust_tier": "owner_selected",
         "published_at": "2026-11-29T17:00:00+00:00",
-        "view_count": 2877,
+        "view_count": 2887,
         "like_count": 299,
         "comment_count": 21,
         "share_count": null,
@@ -1589,7 +1589,7 @@
         "creator_trust_tier": "owner_selected",
         "published_at": "2026-11-24T17:00:00+00:00",
         "view_count": 28200,
-        "like_count": 5290,
+        "like_count": 5297,
         "comment_count": 96,
         "share_count": null,
         "media_type": "video",
@@ -1622,8 +1622,8 @@
         },
         "creator_trust_tier": "owner_selected",
         "published_at": "2026-11-20T19:00:00+00:00",
-        "view_count": 7922,
-        "like_count": 1027,
+        "view_count": 7932,
+        "like_count": 1028,
         "comment_count": 31,
         "share_count": null,
         "media_type": "video",
@@ -1724,8 +1724,8 @@
         },
         "creator_trust_tier": "owner_selected",
         "published_at": "2026-11-12T18:05:00+00:00",
-        "view_count": 17300,
-        "like_count": 1802,
+        "view_count": 17400,
+        "like_count": 1804,
         "comment_count": 30,
         "share_count": null,
         "media_type": "video",
@@ -1759,7 +1759,7 @@
         "creator_trust_tier": "owner_selected",
         "published_at": "2026-11-09T18:00:00+00:00",
         "view_count": 29300,
-        "like_count": 3480,
+        "like_count": 3482,
         "comment_count": 66,
         "share_count": null,
         "media_type": "video",
@@ -1826,7 +1826,7 @@
         },
         "creator_trust_tier": "owner_selected",
         "published_at": "2026-11-30T23:42:18+00:00",
-        "view_count": 761,
+        "view_count": 764,
         "like_count": 140,
         "comment_count": 27,
         "share_count": null,
@@ -1895,7 +1895,7 @@
         "creator_trust_tier": "owner_selected",
         "published_at": "2026-11-29T17:01:58+00:00",
         "view_count": 10100,
-        "like_count": 2100,
+        "like_count": 2102,
         "comment_count": 51,
         "share_count": null,
         "media_type": "video",
@@ -2064,8 +2064,8 @@
         },
         "creator_trust_tier": "owner_selected",
         "published_at": "2026-11-28T12:15:13+00:00",
-        "view_count": 185000,
-        "like_count": 35900,
+        "view_count": 185200,
+        "like_count": 36000,
         "comment_count": 190,
         "share_count": null,
         "media_type": "video",
@@ -2097,7 +2097,7 @@
         },
         "creator_trust_tier": "owner_selected",
         "published_at": "2026-11-19T18:41:35+00:00",
-        "view_count": 3357,
+        "view_count": 3361,
         "like_count": 494,
         "comment_count": 30,
         "share_count": null,
@@ -2130,8 +2130,8 @@
         },
         "creator_trust_tier": "owner_selected",
         "published_at": "2026-11-13T15:00:00+00:00",
-        "view_count": 1862,
-        "like_count": 209,
+        "view_count": 1870,
+        "like_count": 211,
         "comment_count": 9,
         "share_count": null,
         "media_type": "video",
@@ -2161,9 +2161,9 @@
         },
         "creator_trust_tier": "owner_selected",
         "published_at": "2026-11-12T12:37:48+00:00",
-        "view_count": 192100,
-        "like_count": 49400,
-        "comment_count": 582,
+        "view_count": 195700,
+        "like_count": 50600,
+        "comment_count": 591,
         "share_count": null,
         "media_type": "video",
         "method": "termux_ytdlp_selected_creator_profile",
@@ -2195,7 +2195,7 @@
         },
         "creator_trust_tier": "owner_selected",
         "published_at": "2026-11-11T13:08:03+00:00",
-        "view_count": 921,
+        "view_count": 923,
         "like_count": 85,
         "comment_count": 11,
         "share_count": null,
@@ -2228,7 +2228,7 @@
         },
         "creator_trust_tier": "owner_selected",
         "published_at": "2026-11-08T16:17:12+00:00",
-        "view_count": 1611,
+        "view_count": 1613,
         "like_count": 109,
         "comment_count": 15,
         "share_count": null,
@@ -2296,7 +2296,7 @@
         },
         "creator_trust_tier": "owner_selected",
         "published_at": "2026-09-24T16:05:20+00:00",
-        "view_count": 2096,
+        "view_count": 2097,
         "like_count": 211,
         "comment_count": 10,
         "share_count": null,
@@ -2364,7 +2364,7 @@
         },
         "creator_trust_tier": "owner_selected",
         "published_at": "2026-11-25T17:00:16+00:00",
-        "view_count": 1844,
+        "view_count": 1845,
         "like_count": 220,
         "comment_count": 40,
         "share_count": null,
@@ -2398,7 +2398,7 @@
         },
         "creator_trust_tier": "owner_selected",
         "published_at": "2026-11-25T00:00:13+00:00",
-        "view_count": 3512,
+        "view_count": 3513,
         "like_count": 371,
         "comment_count": 33,
         "share_count": null,
@@ -2656,7 +2656,7 @@
         },
         "creator_trust_tier": "owner_selected",
         "published_at": "2026-08-09T00:04:40+00:00",
-        "view_count": 342900,
+        "view_count": 343000,
         "like_count": 50700,
         "comment_count": 435,
         "share_count": null,
@@ -2810,7 +2810,7 @@
         "published_at": "2026-06-07T17:05:31+00:00",
         "view_count": 364500,
         "like_count": 49100,
-        "comment_count": 332,
+        "comment_count": 334,
         "share_count": null,
         "media_type": "video",
         "method": "termux_ytdlp_selected_creator_profile",
@@ -2847,7 +2847,7 @@
         },
         "creator_trust_tier": "owner_selected",
         "published_at": "2026-11-18T21:00:00+00:00",
-        "view_count": 1926,
+        "view_count": 1927,
         "like_count": 372,
         "comment_count": 20,
         "share_count": null,
@@ -2897,7 +2897,7 @@
         },
         "creator_trust_tier": "owner_selected",
         "published_at": "2026-11-12T21:00:00+00:00",
-        "view_count": 369600,
+        "view_count": 369700,
         "like_count": 50200,
         "comment_count": 565,
         "share_count": null,
@@ -2936,7 +2936,7 @@
         },
         "creator_trust_tier": "owner_selected",
         "published_at": "2026-11-11T21:00:00+00:00",
-        "view_count": 137400,
+        "view_count": 137500,
         "like_count": 15300,
         "comment_count": 369,
         "share_count": null,
@@ -3133,7 +3133,7 @@
         "creator_trust_tier": "owner_selected",
         "published_at": "2026-10-10T03:02:14+00:00",
         "view_count": 18700,
-        "like_count": 1868,
+        "like_count": 1869,
         "comment_count": 49,
         "share_count": null,
         "media_type": "video",
@@ -3141,381 +3141,32 @@
         "duration_seconds": 21.0
       }
     ],
-    "mob_official": [
-      {
-        "platform": "mob_official",
-        "id": "2120660219986333936",
-        "external_id": "2120660219986333936",
-        "url": "https://x.com/mobgamesstudios/status/2120660219986333936",
-        "canonical_url": "https://x.com/mobgamesstudios/status/2120660219986333936",
-        "title": "Poppy Playtime Chapter 5 is out now for both iOS and Android! https://t.co/48XEBvClQl",
-        "caption": "Poppy Playtime Chapter 5 is out now for both iOS and Android! https://t.co/48XEBvClQl",
-        "original_caption": "Poppy Playtime Chapter 5 is out now for both iOS and Android! https://t.co/48XEBvClQl",
-        "author": "@mobgamesstudios",
-        "source_key": "x.com/mobgamesstudios",
-        "source_name": "Mob Entertainment on X",
-        "source_platform": "x",
-        "official_source": true,
-        "published_at": "2026-11-11T23:29:31+00:00",
-        "freshness_verified": true,
-        "freshness_source": "x_syndication_created_at",
-        "media_type": "video",
-        "media_url": "https://video.twimg.com/ext_tw_video/2120660135471112192/pu/vid/avc1/1280x720/faf9z_cpTf60F7KE.mp4?tag=12",
-        "thumbnail_url": null,
-        "method": "x_public_search_index_plus_syndication",
-        "query": "site:x.com/mobgamesstudios/status",
-        "pin_flags": [],
-        "profile_pinned_ids": [],
-        "discovery_source": "fxtwitter",
-        "id_source": "fxtwitter",
-        "pinned": false,
-        "pin_state": "inferred_not_pinned",
-        "pin_state_source": "created_at_at_or_after_cutoff_without_pin_evidence"
-      },
-      {
-        "platform": "mob_official",
-        "id": "2121327753236729907",
-        "external_id": "2121327753236729907",
-        "url": "https://x.com/mobgamesstudios/status/2121327753236729907",
-        "canonical_url": "https://x.com/mobgamesstudios/status/2121327753236729907",
-        "title": "new patch who dis 🌙 Got a new one for EFP cooked up for ya. Check out the patch notes on Steam: https://t.co/HQqdwoCxx7 https://t.co/yzqqCCRTiQ",
-        "caption": "new patch who dis 🌙 Got a new one for EFP cooked up for ya. Check out the patch notes on Steam: https://t.co/HQqdwoCxx7 https://t.co/yzqqCCRTiQ",
-        "original_caption": "new patch who dis 🌙 Got a new one for EFP cooked up for ya. Check out the patch notes on Steam: https://t.co/HQqdwoCxx7 https://t.co/yzqqCCRTiQ",
-        "author": "@mobgamesstudios",
-        "source_key": "x.com/mobgamesstudios",
-        "source_name": "Mob Entertainment on X",
-        "source_platform": "x",
-        "official_source": true,
-        "published_at": "2026-11-13T19:42:03+00:00",
-        "freshness_verified": true,
-        "freshness_source": "x_syndication_created_at",
-        "media_type": "image",
-        "media_url": "https://pbs.twimg.com/media/HXB3-vQbsAAaI-o.jpg",
-        "thumbnail_url": null,
-        "method": "x_public_search_index_plus_syndication",
-        "query": "site:x.com/mobgamesstudios/status",
-        "pin_flags": [],
-        "profile_pinned_ids": [],
-        "discovery_source": "fxtwitter",
-        "id_source": "fxtwitter",
-        "pinned": false,
-        "pin_state": "inferred_not_pinned",
-        "pin_state_source": "created_at_at_or_after_cutoff_without_pin_evidence"
-      },
-      {
-        "platform": "mob_official",
-        "id": "2121390526633001062",
-        "external_id": "2121390526633001062",
-        "url": "https://x.com/mobgamesstudios/status/2121390526633001062",
-        "canonical_url": "https://x.com/mobgamesstudios/status/2121390526633001062",
-        "title": "okay new deal disable 90k Boogie Bots, all of you combined, by Nov20 11:59 PM Pacific and I’ll tell you why they keep going pop whenever Miss Delight’s around https://t.co/yiCgsO1sqa",
-        "caption": "okay new deal disable 90k Boogie Bots, all of you combined, by Nov20 11:59 PM Pacific and I’ll tell you why they keep going pop whenever Miss Delight’s around https://t.co/yiCgsO1sqa",
-        "original_caption": "okay new deal disable 90k Boogie Bots, all of you combined, by Nov20 11:59 PM Pacific and I’ll tell you why they keep going pop whenever Miss Delight’s around https://t.co/yiCgsO1sqa",
-        "author": "@mobgamesstudios",
-        "source_key": "x.com/mobgamesstudios",
-        "source_name": "Mob Entertainment on X",
-        "source_platform": "x",
-        "official_source": true,
-        "published_at": "2026-11-13T23:51:29+00:00",
-        "freshness_verified": true,
-        "freshness_source": "x_syndication_created_at",
-        "media_type": "video",
-        "media_url": "https://video.twimg.com/tweet_video/HXCxcABXIAA16ft.mp4",
-        "thumbnail_url": null,
-        "method": "x_public_search_index_plus_syndication",
-        "query": "site:x.com/mobgamesstudios/status",
-        "pin_flags": [],
-        "profile_pinned_ids": [],
-        "discovery_source": "fxtwitter",
-        "id_source": "fxtwitter",
-        "pinned": false,
-        "pin_state": "inferred_not_pinned",
-        "pin_state_source": "created_at_at_or_after_cutoff_without_pin_evidence"
-      },
-      {
-        "platform": "mob_official",
-        "id": "2122751796464554269",
-        "external_id": "2122751796464554269",
-        "url": "https://x.com/mobgamesstudios/status/2122751796464554269",
-        "canonical_url": "https://x.com/mobgamesstudios/status/2122751796464554269",
-        "title": "update: you’ve disabled 56k Boogie Bots so far. Miss Delight has been watching and she seems… pleased? https://t.co/YIICzCgCOp",
-        "caption": "update: you’ve disabled 56k Boogie Bots so far. Miss Delight has been watching and she seems… pleased? https://t.co/YIICzCgCOp",
-        "original_caption": "update: you’ve disabled 56k Boogie Bots so far. Miss Delight has been watching and she seems… pleased? https://t.co/YIICzCgCOp",
-        "author": "@mobgamesstudios",
-        "source_key": "x.com/mobgamesstudios",
-        "source_name": "Mob Entertainment on X",
-        "source_platform": "x",
-        "official_source": true,
-        "published_at": "2026-11-17T18:00:41+00:00",
-        "freshness_verified": true,
-        "freshness_source": "x_syndication_created_at",
-        "media_type": "image",
-        "media_url": "https://pbs.twimg.com/media/HXWHgkmWkAAZRv2.jpg",
-        "thumbnail_url": null,
-        "method": "x_public_search_index_plus_syndication",
-        "query": "site:x.com/mobgamesstudios/status",
-        "pin_flags": [],
-        "profile_pinned_ids": [],
-        "discovery_source": "fxtwitter",
-        "id_source": "fxtwitter",
-        "pinned": false,
-        "pin_state": "inferred_not_pinned",
-        "pin_state_source": "created_at_at_or_after_cutoff_without_pin_evidence"
-      },
-      {
-        "platform": "mob_official",
-        "id": "2123476547268985131",
-        "external_id": "2123476547268985131",
-        "url": "https://x.com/mobgamesstudios/status/2123476547268985131",
-        "canonical_url": "https://x.com/mobgamesstudios/status/2123476547268985131",
-        "title": "only 2k to go! i’ve already started writing the answer pls don’t make me delete it https://t.co/dlpramtFQy",
-        "caption": "only 2k to go! i’ve already started writing the answer pls don’t make me delete it https://t.co/dlpramtFQy",
-        "original_caption": "only 2k to go! i’ve already started writing the answer pls don’t make me delete it https://t.co/dlpramtFQy",
-        "author": "@mobgamesstudios",
-        "source_key": "x.com/mobgamesstudios",
-        "source_name": "Mob Entertainment on X",
-        "source_platform": "x",
-        "official_source": true,
-        "published_at": "2026-11-19T18:00:35+00:00",
-        "freshness_verified": true,
-        "freshness_source": "x_syndication_created_at",
-        "media_type": "image",
-        "media_url": "https://pbs.twimg.com/media/HXgaqm6W0AA_ZkY.jpg",
-        "thumbnail_url": null,
-        "method": "x_public_search_index_plus_syndication",
-        "query": "site:x.com/mobgamesstudios/status",
-        "pin_flags": [],
-        "profile_pinned_ids": [],
-        "discovery_source": "fxtwitter",
-        "id_source": "fxtwitter",
-        "pinned": false,
-        "pin_state": "inferred_not_pinned",
-        "pin_state_source": "created_at_at_or_after_cutoff_without_pin_evidence"
-      },
-      {
-        "platform": "mob_official",
-        "id": "2124201259506774256",
-        "external_id": "2124201259506774256",
-        "url": "https://x.com/mobgamesstudios/status/2124201259506774256",
-        "canonical_url": "https://x.com/mobgamesstudios/status/2124201259506774256",
-        "title": "a deal’s a deal the Boogie Bots near Miss Delight aren’t malfunctioning. they’ve been rewired https://t.co/2vnrmJqPWb",
-        "caption": "a deal’s a deal the Boogie Bots near Miss Delight aren’t malfunctioning. they’ve been rewired https://t.co/2vnrmJqPWb",
-        "original_caption": "a deal’s a deal the Boogie Bots near Miss Delight aren’t malfunctioning. they’ve been rewired https://t.co/2vnrmJqPWb",
-        "author": "@mobgamesstudios",
-        "source_key": "x.com/mobgamesstudios",
-        "source_name": "Mob Entertainment on X",
-        "source_platform": "x",
-        "official_source": true,
-        "published_at": "2026-11-21T18:00:20+00:00",
-        "freshness_verified": true,
-        "freshness_source": "x_syndication_created_at",
-        "media_type": "image",
-        "media_url": "https://pbs.twimg.com/media/HXqtyUvWsAA_y6C.jpg",
-        "thumbnail_url": null,
-        "method": "x_public_search_index_plus_syndication",
-        "query": "site:x.com/mobgamesstudios/status",
-        "pin_flags": [],
-        "profile_pinned_ids": [],
-        "discovery_source": "fxtwitter",
-        "id_source": "fxtwitter",
-        "pinned": false,
-        "pin_state": "inferred_not_pinned",
-        "pin_state_source": "created_at_at_or_after_cutoff_without_pin_evidence"
-      },
-      {
-        "platform": "mob_official",
-        "id": "2126013283836539155",
-        "external_id": "2126013283836539155",
-        "url": "https://x.com/mobgamesstudios/status/2126013283836539155",
-        "canonical_url": "https://x.com/mobgamesstudios/status/2126013283836539155",
-        "title": "So much to be thankful for… and dinner’s almost ready 🍂 https://t.co/RQFu5Rx2MX",
-        "caption": "So much to be thankful for… and dinner’s almost ready 🍂 https://t.co/RQFu5Rx2MX",
-        "original_caption": "So much to be thankful for… and dinner’s almost ready 🍂 https://t.co/RQFu5Rx2MX",
-        "author": "@mobgamesstudios",
-        "source_key": "x.com/mobgamesstudios",
-        "source_name": "Mob Entertainment on X",
-        "source_platform": "x",
-        "official_source": true,
-        "published_at": "2026-11-26T18:00:40+00:00",
-        "freshness_verified": true,
-        "freshness_source": "x_syndication_created_at",
-        "media_type": "image",
-        "media_url": "https://pbs.twimg.com/media/HYEdz9zW8AAdg_B.jpg",
-        "thumbnail_url": null,
-        "method": "x_public_search_index_plus_syndication",
-        "query": "site:x.com/mobgamesstudios/status",
-        "pin_flags": [],
-        "profile_pinned_ids": [],
-        "discovery_source": "fxtwitter",
-        "id_source": "fxtwitter",
-        "pinned": false,
-        "pin_state": "inferred_not_pinned",
-        "pin_state_source": "created_at_at_or_after_cutoff_without_pin_evidence"
-      },
-      {
-        "platform": "mob_official",
-        "id": "2126133967841624304",
-        "external_id": "2126133967841624304",
-        "url": "https://x.com/mobgamesstudios/status/2126133967841624304",
-        "canonical_url": "https://x.com/mobgamesstudios/status/2126133967841624304",
-        "title": "Happy American Thanksgiving! 🦃 https://t.co/u2eoM65FZP",
-        "caption": "Happy American Thanksgiving! 🦃 https://t.co/u2eoM65FZP",
-        "original_caption": "Happy American Thanksgiving! 🦃 https://t.co/u2eoM65FZP",
-        "author": "@mobgamesstudios",
-        "source_key": "x.com/mobgamesstudios",
-        "source_name": "Mob Entertainment on X",
-        "source_platform": "x",
-        "official_source": true,
-        "published_at": "2026-11-27T02:00:14+00:00",
-        "freshness_verified": true,
-        "freshness_source": "x_syndication_created_at",
-        "media_type": "image",
-        "media_url": "https://pbs.twimg.com/media/HYGLk4MXgAA7UUE.jpg",
-        "thumbnail_url": null,
-        "method": "x_public_search_index_plus_syndication",
-        "query": "site:x.com/mobgamesstudios/status",
-        "pin_flags": [],
-        "profile_pinned_ids": [],
-        "discovery_source": "fxtwitter",
-        "id_source": "fxtwitter",
-        "pinned": false,
-        "pin_state": "inferred_not_pinned",
-        "pin_state_source": "created_at_at_or_after_cutoff_without_pin_evidence"
-      },
-      {
-        "platform": "mob_official",
-        "id": "2126375682032701600",
-        "external_id": "2126375682032701600",
-        "url": "https://x.com/mobgamesstudios/status/2126375682032701600",
-        "canonical_url": "https://x.com/mobgamesstudios/status/2126375682032701600",
-        "title": "they get restless when they're alone 🧸 https://t.co/ENC2ZrfVQy https://t.co/EQ5GJ8HklJ",
-        "caption": "they get restless when they're alone 🧸 https://t.co/ENC2ZrfVQy https://t.co/EQ5GJ8HklJ",
-        "original_caption": "they get restless when they're alone 🧸 https://t.co/ENC2ZrfVQy https://t.co/EQ5GJ8HklJ",
-        "author": "@mobgamesstudios",
-        "source_key": "x.com/mobgamesstudios",
-        "source_name": "Mob Entertainment on X",
-        "source_platform": "x",
-        "official_source": true,
-        "published_at": "2026-11-27T18:00:43+00:00",
-        "freshness_verified": true,
-        "freshness_source": "x_syndication_created_at",
-        "media_type": "image",
-        "media_url": "https://pbs.twimg.com/media/HYJnadsXEAAOmAJ.jpg",
-        "thumbnail_url": null,
-        "method": "x_public_search_index_plus_syndication",
-        "query": "site:x.com/mobgamesstudios/status",
-        "pin_flags": [],
-        "profile_pinned_ids": [],
-        "discovery_source": "fxtwitter",
-        "id_source": "fxtwitter",
-        "pinned": false,
-        "pin_state": "inferred_not_pinned",
-        "pin_state_source": "created_at_at_or_after_cutoff_without_pin_evidence"
-      },
-      {
-        "platform": "mob_official",
-        "id": "2127462819389939757",
-        "external_id": "2127462819389939757",
-        "url": "https://x.com/mobgamesstudios/status/2127462819389939757",
-        "canonical_url": "https://x.com/mobgamesstudios/status/2127462819389939757",
-        "title": "everyone deserves a friend and chum deserves a snack buy any plush, get 20% off the 2nd! https://t.co/ENC2ZrfVQy https://t.co/ybOjn7p3BU",
-        "caption": "everyone deserves a friend and chum deserves a snack buy any plush, get 20% off the 2nd! https://t.co/ENC2ZrfVQy https://t.co/ybOjn7p3BU",
-        "original_caption": "everyone deserves a friend and chum deserves a snack buy any plush, get 20% off the 2nd! https://t.co/ENC2ZrfVQy https://t.co/ybOjn7p3BU",
-        "author": "@mobgamesstudios",
-        "source_key": "x.com/mobgamesstudios",
-        "source_name": "Mob Entertainment on X",
-        "source_platform": "x",
-        "official_source": true,
-        "published_at": "2026-11-30T18:00:37+00:00",
-        "freshness_verified": true,
-        "freshness_source": "x_syndication_created_at",
-        "media_type": "image",
-        "media_url": "https://pbs.twimg.com/media/HYZEKCtWkAAXEcw.jpg",
-        "thumbnail_url": null,
-        "method": "x_public_search_index_plus_syndication",
-        "query": "site:x.com/mobgamesstudios/status",
-        "pin_flags": [],
-        "profile_pinned_ids": [],
-        "discovery_source": "fxtwitter",
-        "id_source": "fxtwitter",
-        "pinned": false,
-        "pin_state": "inferred_not_pinned",
-        "pin_state_source": "created_at_at_or_after_cutoff_without_pin_evidence"
-      },
-      {
-        "platform": "mob_official",
-        "id": "2128912242116571378",
-        "external_id": "2128912242116571378",
-        "url": "https://x.com/mobgamesstudios/status/2128912242116571378",
-        "canonical_url": "https://x.com/mobgamesstudios/status/2128912242116571378",
-        "title": "you solved 25k puzzle rooms! smile for the camera 📹 https://t.co/X3tACCjlVN",
-        "caption": "you solved 25k puzzle rooms! smile for the camera 📹 https://t.co/X3tACCjlVN",
-        "original_caption": "you solved 25k puzzle rooms! smile for the camera 📹 https://t.co/X3tACCjlVN",
-        "author": "@mobgamesstudios",
-        "source_key": "x.com/mobgamesstudios",
-        "source_name": "Mob Entertainment on X",
-        "source_platform": "x",
-        "official_source": true,
-        "published_at": "2026-12-04T18:00:06+00:00",
-        "freshness_verified": true,
-        "freshness_source": "x_syndication_created_at",
-        "media_type": "video",
-        "media_url": "https://video.twimg.com/ext_tw_video/2128911027559366656/pu/vid/avc1/960x720/Q-sVvLBLezEUMNxV.mp4?tag=12",
-        "thumbnail_url": null,
-        "method": "x_public_search_index_plus_syndication",
-        "query": "site:x.com/mobgamesstudios/status",
-        "pin_flags": [],
-        "profile_pinned_ids": [],
-        "discovery_source": "fxtwitter",
-        "id_source": "fxtwitter",
-        "pinned": false,
-        "pin_state": "inferred_not_pinned",
-        "pin_state_source": "created_at_at_or_after_cutoff_without_pin_evidence"
-      }
-    ]
+    "mob_official": []
   },
   "rejected_candidates": [
     {
       "platform": "mob_official",
-      "external_id": "2128563073774461105",
-      "reason": "text_only",
-      "created_at": "2026-12-03T18:52:38+00:00"
+      "external_id": "2101713521020912076",
+      "reason": "before_since_utc_or_unverified",
+      "created_at": "2026-09-20T16:42:06+00:00"
     },
     {
       "platform": "mob_official",
-      "external_id": "2128563173636878741",
-      "reason": "reply",
-      "created_at": "2026-12-03T18:53:02+00:00"
+      "external_id": "2107878755079213476",
+      "reason": "before_since_utc_or_unverified",
+      "created_at": "2026-10-07T17:00:32+00:00"
     },
     {
       "platform": "mob_official",
-      "external_id": "2127828967440977990",
-      "reason": "text_only",
-      "created_at": "2026-12-01T18:15:33+00:00"
+      "external_id": "2109690712006533267",
+      "reason": "before_since_utc_or_unverified",
+      "created_at": "2026-10-12T17:00:36+00:00"
     },
     {
       "platform": "mob_official",
-      "external_id": "2125605432735457624",
-      "reason": "not_official_author",
-      "created_at": "2026-11-25T15:00:01+00:00"
-    },
-    {
-      "platform": "mob_official",
-      "external_id": "2123135983751496106",
-      "reason": "text_only",
-      "created_at": "2026-11-18T19:27:19+00:00"
-    },
-    {
-      "platform": "mob_official",
-      "external_id": "2123136023198916952",
-      "reason": "reply",
-      "created_at": "2026-11-18T19:27:28+00:00"
-    },
-    {
-      "platform": "mob_official",
-      "external_id": "2120660301611692202",
-      "reason": "reply",
-      "created_at": "2026-11-11T23:29:50+00:00"
+      "external_id": "2110370731628298519",
+      "reason": "before_since_utc_or_unverified",
+      "created_at": "2026-10-14T14:02:45+00:00"
     }
   ],
   "source_freshness": {
@@ -3524,8 +3175,8 @@
       "lag_seconds": null
     },
     "FxTwitter": {
-      "newest_created_at_returned": "2026-12-04T18:00:06+00:00",
-      "lag_seconds": 63343
+      "newest_created_at_returned": null,
+      "lag_seconds": null
     },
     "VxTwitter": {
       "newest_created_at_returned": null,
@@ -3639,34 +3290,9 @@
     {
       "source": "fxtwitter",
       "engine": "fxtwitter_profile_timeline",
-      "http_status": 200,
-      "result": "timeline_found",
-      "candidate_count": 18,
-      "newest_created_at_returned": "2026-12-04T18:00:06+00:00",
-      "candidate_post_ids": [
-        "2120660219986333936",
-        "2120660301611692202",
-        "2121327753236729907",
-        "2121390526633001062",
-        "2122751796464554269",
-        "2123135983751496106",
-        "2123136023198916952",
-        "2123476547268985131",
-        "2124201259506774256",
-        "2125605432735457624",
-        "2126013283836539155",
-        "2126133967841624304",
-        "2126375682032701600",
-        "2127462819389939757",
-        "2127828967440977990",
-        "2128563073774461105",
-        "2128563173636878741",
-        "2128912242116571378"
-      ],
-      "profile_pin_evidence": {
-        "flags": [],
-        "profile_pinned_ids": []
-      }
+      "http_status": 404,
+      "result": "http_error",
+      "candidate_count": 0
     },
     {
       "source": "x-cli_eligible_ids",
@@ -3675,69 +3301,130 @@
     },
     {
       "source": "fxtwitter_eligible_ids",
-      "result": "ids_found",
-      "candidate_count": 11
+      "result": "empty_or_no_eligible_ids",
+      "candidate_count": 0
     },
     {
       "source": "mob_x_id_union",
-      "result": "ids_found",
-      "candidate_count": 11,
-      "selected_count": 11,
-      "selected_ids": [
-        {
-          "external_id": "2120660219986333936",
-          "id_source": "fxtwitter"
-        },
-        {
-          "external_id": "2121327753236729907",
-          "id_source": "fxtwitter"
-        },
-        {
-          "external_id": "2121390526633001062",
-          "id_source": "fxtwitter"
-        },
-        {
-          "external_id": "2122751796464554269",
-          "id_source": "fxtwitter"
-        },
-        {
-          "external_id": "2123476547268985131",
-          "id_source": "fxtwitter"
-        },
-        {
-          "external_id": "2124201259506774256",
-          "id_source": "fxtwitter"
-        },
-        {
-          "external_id": "2126013283836539155",
-          "id_source": "fxtwitter"
-        },
-        {
-          "external_id": "2126133967841624304",
-          "id_source": "fxtwitter"
-        },
-        {
-          "external_id": "2126375682032701600",
-          "id_source": "fxtwitter"
-        },
-        {
-          "external_id": "2127462819389939757",
-          "id_source": "fxtwitter"
-        },
-        {
-          "external_id": "2128912242116571378",
-          "id_source": "fxtwitter"
-        }
-      ],
+      "result": "empty",
+      "candidate_count": 0,
+      "selected_count": 0,
+      "selected_ids": [],
       "ordering": "created_at_oldest_first",
       "cap": 12
+    },
+    {
+      "source": "mob_x",
+      "engine": "owner_seed_urls",
+      "result": "verified_again_through_syndication",
+      "post_urls_found": 4,
+      "candidate_post_ids": [
+        "2101713521020912076",
+        "2107878755079213476",
+        "2109690712006533267",
+        "2110370731628298519"
+      ],
+      "posts_returned": 4
+    },
+    {
+      "source": "mob_x",
+      "engine": "unifapi_public_profile",
+      "http_status": 402,
+      "result": "http_402",
+      "post_urls_found": 0,
+      "candidate_post_ids": [],
+      "posts_returned": 0
+    },
+    {
+      "source": "mob_x",
+      "engine": "bing_rss",
+      "http_status": 200,
+      "result": "no_indexed_official_posts",
+      "post_urls_found": 0,
+      "candidate_post_ids": [],
+      "posts_returned": 0
+    },
+    {
+      "source": "mob_x",
+      "engine": "public_profile_mirror",
+      "result": "unavailable_or_empty",
+      "hosts_tried": [
+        "mobile.twstalker.com",
+        "www.twstalker.com",
+        "twstalker.com",
+        "ww.twstalker.com",
+        "www6.twstalker.com"
+      ],
+      "outcomes": [
+        {
+          "host": "mobile.twstalker.com",
+          "http_status": 403,
+          "result": "unavailable",
+          "candidate_post_ids": [],
+          "posts_returned": 0
+        },
+        {
+          "host": "www.twstalker.com",
+          "http_status": 403,
+          "result": "unavailable",
+          "candidate_post_ids": [],
+          "posts_returned": 0
+        },
+        {
+          "host": "twstalker.com",
+          "http_status": 403,
+          "result": "unavailable",
+          "candidate_post_ids": [],
+          "posts_returned": 0
+        },
+        {
+          "host": "ww.twstalker.com",
+          "http_status": 403,
+          "result": "unavailable",
+          "candidate_post_ids": [],
+          "posts_returned": 0
+        },
+        {
+          "host": "www6.twstalker.com",
+          "http_status": 403,
+          "result": "unavailable",
+          "candidate_post_ids": [],
+          "posts_returned": 0
+        }
+      ],
+      "note": "Mirror pages provide candidate IDs only; no mirror caption or media is trusted for publishing.",
+      "candidate_post_ids": [],
+      "posts_returned": 0
+    },
+    {
+      "source": "mob_x",
+      "engine": "duckduckgo_html",
+      "http_status": 202,
+      "result": "blocked_http_202",
+      "post_urls_found": 0,
+      "candidate_post_ids": [],
+      "posts_returned": 0
+    },
+    {
+      "source": "mob_x",
+      "engine": "public_syndication",
+      "result": "metadata_found",
+      "candidate_count": 4,
+      "candidate_post_ids": [
+        "2101713521020912076",
+        "2107878755079213476",
+        "2109690712006533267",
+        "2110370731628298519"
+      ],
+      "posts_returned": 4,
+      "skipped": {}
     },
     {
       "source": "mob_x_provider_freshness",
       "result": "measured",
       "newest_created_at_returned": {
         "x-cli": null,
-        "fxtwitter": "2026-12-04T18:00:06+00:00",
+        "fxtwitter": null,
         "vxtwitter": null
       }
     },
@@ -3747,183 +3434,50 @@
       "rejected_candidates": [
         {
           "platform": "mob_official",
-          "external_id": "2128563073774461105",
-          "reason": "text_only",
-          "created_at": "2026-12-03T18:52:38+00:00"
+          "external_id": "2101713521020912076",
+          "reason": "before_since_utc_or_unverified",
+          "created_at": "2026-09-20T16:42:06+00:00"
         },
         {
           "platform": "mob_official",
-          "external_id": "2128563173636878741",
-          "reason": "reply",
-          "created_at": "2026-12-03T18:53:02+00:00"
+          "external_id": "2107878755079213476",
+          "reason": "before_since_utc_or_unverified",
+          "created_at": "2026-10-07T17:00:32+00:00"
         },
         {
           "platform": "mob_official",
-          "external_id": "2127828967440977990",
-          "reason": "text_only",
-          "created_at": "2026-12-01T18:15:33+00:00"
+          "external_id": "2109690712006533267",
+          "reason": "before_since_utc_or_unverified",
+          "created_at": "2026-10-12T17:00:36+00:00"
         },
         {
           "platform": "mob_official",
-          "external_id": "2125605432735457624",
-          "reason": "not_official_author",
-          "created_at": "2026-11-25T15:00:01+00:00"
-        },
-        {
-          "platform": "mob_official",
-          "external_id": "2123135983751496106",
-          "reason": "text_only",
-          "created_at": "2026-11-18T19:27:19+00:00"
-        },
-        {
-          "platform": "mob_official",
-          "external_id": "2123136023198916952",
-          "reason": "reply",
-          "created_at": "2026-11-18T19:27:28+00:00"
-        },
-        {
-          "platform": "mob_official",
-          "external_id": "2120660301611692202",
-          "reason": "reply",
-          "created_at": "2026-11-11T23:29:50+00:00"
+          "external_id": "2110370731628298519",
+          "reason": "before_since_utc_or_unverified",
+          "created_at": "2026-10-14T14:02:45+00:00"
         }
       ]
     },
     {
       "source": "mob_x_final_filter",
-      "result": "eligible_candidates_found",
-      "candidate_count": 11,
-      "candidate_post_ids": [
-        "2120660219986333936",
-        "2121327753236729907",
-        "2121390526633001062",
-        "2122751796464554269",
-        "2123476547268985131",
-        "2124201259506774256",
-        "2126013283836539155",
-        "2126133967841624304",
-        "2126375682032701600",
-        "2127462819389939757",
-        "2128912242116571378"
-      ],
+      "result": "empty",
+      "candidate_count": 0,
+      "candidate_post_ids": [],
       "ordering": "oldest_first",
-      "id_sources": [
-        {
-          "external_id": "2120660219986333936",
-          "id_source": "fxtwitter"
-        },
-        {
-          "external_id": "2121327753236729907",
-          "id_source": "fxtwitter"
-        },
-        {
-          "external_id": "2121390526633001062",
-          "id_source": "fxtwitter"
-        },
-        {
-          "external_id": "2122751796464554269",
-          "id_source": "fxtwitter"
-        },
-        {
-          "external_id": "2123476547268985131",
-          "id_source": "fxtwitter"
-        },
-        {
-          "external_id": "2124201259506774256",
-          "id_source": "fxtwitter"
-        },
-        {
-          "external_id": "2126013283836539155",
-          "id_source": "fxtwitter"
-        },
-        {
-          "external_id": "2126133967841624304",
-          "id_source": "fxtwitter"
-        },
-        {
-          "external_id": "2126375682032701600",
-          "id_source": "fxtwitter"
-        },
-        {
-          "external_id": "2127462819389939757",
-          "id_source": "fxtwitter"
-        },
-        {
-          "external_id": "2128912242116571378",
-          "id_source": "fxtwitter"
-        }
-      ],
-      "pin_states": [
-        {
-          "external_id": "2120660219986333936",
-          "pin_state": "inferred_not_pinned",
-          "pin_state_source": "created_at_at_or_after_cutoff_without_pin_evidence"
-        },
-        {
-          "external_id": "2121327753236729907",
-          "pin_state": "inferred_not_pinned",
-          "pin_state_source": "created_at_at_or_after_cutoff_without_pin_evidence"
-        },
-        {
-          "external_id": "2121390526633001062",
-          "pin_state": "inferred_not_pinned",
-          "pin_state_source": "created_at_at_or_after_cutoff_without_pin_evidence"
-        },
-        {
-          "external_id": "2122751796464554269",
-          "pin_state": "inferred_not_pinned",
-          "pin_state_source": "created_at_at_or_after_cutoff_without_pin_evidence"
-        },
-        {
-          "external_id": "2123476547268985131",
-          "pin_state": "inferred_not_pinned",
-          "pin_state_source": "created_at_at_or_after_cutoff_without_pin_evidence"
-        },
-        {
-          "external_id": "2124201259506774256",
-          "pin_state": "inferred_not_pinned",
-          "pin_state_source": "created_at_at_or_after_cutoff_without_pin_evidence"
-        },
-        {
-          "external_id": "2126013283836539155",
-          "pin_state": "inferred_not_pinned",
-          "pin_state_source": "created_at_at_or_after_cutoff_without_pin_evidence"
-        },
-        {
-          "external_id": "2126133967841624304",
-          "pin_state": "inferred_not_pinned",
-          "pin_state_source": "created_at_at_or_after_cutoff_without_pin_evidence"
-        },
-        {
-          "external_id": "2126375682032701600",
-          "pin_state": "inferred_not_pinned",
-          "pin_state_source": "created_at_at_or_after_cutoff_without_pin_evidence"
-        },
-        {
-          "external_id": "2127462819389939757",
-          "pin_state": "inferred_not_pinned",
-          "pin_state_source": "created_at_at_or_after_cutoff_without_pin_evidence"
-        },
-        {
-          "external_id": "2128912242116571378",
-          "pin_state": "inferred_not_pinned",
-          "pin_state_source": "created_at_at_or_after_cutoff_without_pin_evidence"
-        }
-      ],
+      "id_sources": [],
+      "pin_states": [],
       "pin_state_counts": {
         "known_not_pinned": 0,
-        "inferred_not_pinned": 11
+        "inferred_not_pinned": 0
       },
       "skipped": {
-        "text_only": 3,
-        "reply": 3,
-        "not_official_author": 1
+        "before_since_utc_or_unverified": 4
       }
     },
     {
       "source": "mob_x_only_policy",
-      "result": "ok",
-      "candidate_count": 11,
+      "result": "no_complete_official_x_posts",
+      "candidate_count": 0,
       "enabled_lanes": [
         "x"
       ]
