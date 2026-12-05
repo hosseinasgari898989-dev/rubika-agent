@@ -22,7 +22,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Check out experimental code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: agent-brain-mega-v1
           persist-credentials: false

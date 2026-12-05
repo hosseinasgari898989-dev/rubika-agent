@@ -21,10 +21,10 @@ jobs:
     timeout-minutes: 25
     steps:
       - name: Check out Rubika-Agent
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Check out Cobalt source (TikTok downloader)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: imputnet/cobalt
           ref: a636575b09de1fc55d9b8cd98cac88f5f2f16b42
