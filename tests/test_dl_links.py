@@ -38,7 +38,7 @@ CASES = [
     ("/ https://vt.tiktok.com/ZSabcdEfG", "ttshort:ZSabcdEfG"),
     ("/ https://www.tiktok.com/t/ZTabcdEfG/", "ttshort:ZTabcdEfG"),
     ("/ tiktok.com/@some.user/video/7301234567890123456", "tt:7301234567890123456"),
-    ("/ https://www.tiktok.com/@some.user/photo/7301234567890123456", "tiktok_photo_unsupported"),
+    ("/ https://www.tiktok.com/@some.user/photo/7301234567890123456", "tt:7301234567890123456"),
     ("/ https://www.tiktok.com/@some.user", "tiktok_unsupported_type"),
     ("/ https://www.youtube.com/watch?v=abcdefghijk", "unsupported_platform"),
     ("/ https://example.com/video.mp4", "unsupported_platform"),

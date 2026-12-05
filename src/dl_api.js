@@ -75,7 +75,7 @@ export async function handleDlApi(request, env) {
       if (!row) return json({ ok: true, updated: false });
       const keys = new Set([row.key]);
       if (typeof body.resolved_key === "string" && KEY_RE.test(body.resolved_key)) keys.add(body.resolved_key);
-      for (const key of keys) await env.DB.prepare("INSERT OR REPLACE INTO dl_cache (key, file_id, created_at) VALUES (?, ?, ?)").bind(key, fileId, now).run();
+      if (body.no_cache !== true) for (const key of keys) await env.DB.prepare("INSERT OR REPLACE INTO dl_cache (key, file_id, created_at) VALUES (?, ?, ?)").bind(key, fileId, now).run();
       if (row.status_mid) await rb(env, "deleteMessage", { chat_id: row.chat_id, message_id: row.status_mid });
       return json({ ok: true, updated: true });
     }

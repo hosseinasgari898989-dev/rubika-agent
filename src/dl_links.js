@@ -67,7 +67,7 @@ function parseTikTok(host, parts) {
     const user = first.slice(1);
     if (!/^[A-Za-z0-9._]{1,40}$/.test(user)) return { ok: false, reason: "invalid_link" };
     if (parts[1] === "video") return { ok: true, platform: "tiktok", key: "tt:" + parts[2], canonical: "https://www.tiktok.com/@" + user + "/video/" + parts[2], needsResolve: false };
-    if (parts[1] === "photo") return { ok: false, reason: "tiktok_photo_unsupported" };
+    if (parts[1] === "photo") return { ok: true, platform: "tiktok", key: "tt:" + parts[2], canonical: "https://www.tiktok.com/@" + user + "/photo/" + parts[2], needsResolve: false };
   }
   if (first === "t" && parts[1] && /^[A-Za-z0-9_-]{5,20}$/.test(parts[1])) {
     return { ok: true, platform: "tiktok", key: "ttshort:" + parts[1], canonical: "https://www.tiktok.com/t/" + parts[1] + "/", needsResolve: true };

@@ -190,7 +190,7 @@ async function processRequest(env, ev, req, isOwner) {
   const job = await env.DB.prepare("INSERT INTO dl_jobs (key, platform, canonical, needs_resolve, chat_id, reply_mid, sender, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'queued', ?) RETURNING id")
     .bind(req.key, req.platform, req.canonical, req.needsResolve ? 1 : 0, ev.chat, ev.mid, ev.sender, now).first();
   if (!job) { await refund(); return; }
-  const status = await reply("⏳ در حال آماده‌سازی ویدیو… (چند دقیقه طول می‌کشد)");
+  const status = await reply("⏳ در حال آماده‌سازی… (چند دقیقه طول می‌کشد)");
   const statusMid = status.ok && status.data && status.data.data && typeof status.data.data.message_id === "string" ? status.data.data.message_id : "";
   if (statusMid) await env.DB.prepare("UPDATE dl_jobs SET status_mid = ? WHERE id = ?").bind(statusMid, job.id).run();
   const dispatched = await dispatchDlWorkflow(env);

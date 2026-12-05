@@ -76,6 +76,14 @@ const job = (env, id) => env.DB.db.prepare("SELECT * FROM dl_jobs WHERE id = ?")
   await call(env, "/api/dl/mark", { id: c.id, status: "done", file_id: "f2", resolved_key: "../../x" });
   assert.equal(env.DB.db.prepare("SELECT COUNT(*) c FROM dl_cache").get().c, 3);
 }
+// A multi-photo post is never cached (a cache hit would resend only one picture).
+{
+  const env = await fresh(); addJob(env, { key: "tt:7301234567890123456" }); const { body: { item } } = await call(env, "/api/dl/next", {});
+  await call(env, "/api/dl/mark", { id: item.id, status: "sending" });
+  assert.equal((await call(env, "/api/dl/mark", { id: item.id, status: "done", file_id: "p1", no_cache: true })).body.updated, true);
+  assert.equal(job(env, item.id).status, "done");
+  assert.equal(env.DB.db.prepare("SELECT COUNT(*) c FROM dl_cache").get().c, 0);
+}
 // failed: edits the status message, refunds the member limit, only from running.
 {
   const env = await fresh(); addJob(env);

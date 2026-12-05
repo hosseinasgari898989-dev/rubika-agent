@@ -154,7 +154,6 @@ const jobs = (env) => env.DB.db.prepare("SELECT * FROM dl_jobs ORDER BY id").all
   const cases = [
     ["/ https://example.com/video/1", /فقط لینک اینستاگرام/],
     ["/ https://www.instagram.com/stories/user/123456/", /استوری/],
-    ["/ https://www.tiktok.com/@u/photo/7212345678901234567", /عکس/],
     ["/ " + "https://www.instagram.com/reel/AAAAA11111/ https://www.instagram.com/reel/BBBBB22222/", /فقط یک لینک/],
   ];
   let i = 0;
