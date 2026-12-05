@@ -1,0 +1,35 @@
+name: D1 backup to vault
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rubika-agent-d1-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      AGENT_API_BASE_URL: https://rubika-agent.h98609294.workers.dev
+      AGENT_API_TOKEN: \${{ secrets.AGENT_API_TOKEN }}
+      RUBIKA_TOKEN: \${{ secrets.RUBIKA_TOKEN }}
+      STORAGE_PROVIDERS_JSON: \${{ vars.STORAGE_PROVIDERS_JSON || '' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: python -m pip install --disable-pip-version-check -c requirements-lock.txt requests
+      - name: Back up D1 to vault
+        run: python -m agent.storage.d1_backup
