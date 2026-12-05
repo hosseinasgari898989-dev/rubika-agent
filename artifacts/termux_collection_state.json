@@ -1,12 +1,13 @@
 {
-  "candidate_pool_count": 67,
-  "candidate_pool_size": 67,
-  "completed_at": "2026-12-05T13:33:19+00:00",
-  "discovered_candidate_count": 88,
+  "candidate_pool_count": 75,
+  "candidate_pool_size": 75,
+  "completed_at": "2026-12-05T14:03:40+00:00",
+  "discovered_candidate_count": 96,
   "duplicate_count": 0,
   "duplicate_within_report_count": 0,
-  "filter_eligible_count": 67,
+  "filter_eligible_count": 75,
   "filter_input_by_source": {
+    "bendus.editz": 8,
     "fluxx841": 8,
     "kylev.vfx": 8,
     "meloaep_": 8,
@@ -31,31 +32,25 @@
     "smyxae": 6
   },
   "filter_rejected_count": 21,
-  "inserted_count": 1,
+  "inserted_count": 0,
   "invalid_count": 0,
   "mode": "metadata_only_no_download_no_publish",
   "queue_counts": {
     "failed": 10,
     "processing": 0,
-    "queued": 1,
-    "sent": 165,
-    "sent_today": 4,
+    "queued": 0,
+    "sent": 166,
+    "sent_today": 5,
     "skipped": 50,
     "uncertain": 0,
     "usage_day": "2026-12-05"
   },
-  "queue_status": "enqueued",
-  "received_count": 1,
-  "report_generated_at": "2026-12-05T13:33:09.786693+00:00",
+  "queue_status": "no_new_candidates",
+  "received_count": 0,
+  "report_generated_at": "2026-12-05T14:03:35.280523+00:00",
   "schema_version": 1,
-  "selected_external_ids": [
-    "7714166103961832718"
-  ],
-  "selected_source_distribution": {
-    "saylex.aep": 1
-  },
-  "selected_urls": [
-    "https://www.tiktok.com/@saylex.aep/video/7714166103961832718"
-  ],
-  "skipped_existing_count": 66
+  "selected_external_ids": [],
+  "selected_source_distribution": {},
+  "selected_urls": [],
+  "skipped_existing_count": 75
 }
