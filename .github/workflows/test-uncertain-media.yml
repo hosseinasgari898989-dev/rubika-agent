@@ -47,7 +47,7 @@ jobs:
           echo "Destination verified: test channel only; target is the single uncertain D1 item."
 
       - name: Set up Python and media verification tools
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
