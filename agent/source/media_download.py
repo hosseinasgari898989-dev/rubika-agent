@@ -78,6 +78,8 @@ def download(url: str, workdir: str, env: dict) -> tuple[str | None, str | None,
     videos = sorted(glob.glob(os.path.join(workdir, "video.*")))
     video = next((path for path in videos if path.endswith(".mp4")), videos[0] if videos else None)
     if not video:
+        tail = (result.stderr or "")[-400:].replace("\n", " | ")
+        print("yt_dlp_failed exit=%s tail=%s" % (result.returncode, tail), flush=True)
         return None, None, classify(result.stderr)
     if os.path.getsize(video) > max_bytes(env) or os.path.getsize(video) == 0:
         return None, None, "too_large"
