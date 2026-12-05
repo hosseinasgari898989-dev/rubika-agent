@@ -78,7 +78,7 @@ class RubikaVaultProvider:
         limit = MAX_IMAGE_BYTES if kind == "Image" else MAX_VIDEO_BYTES
         if path.stat().st_size > limit:
             raise MegaStorageError(f"{self.name}_file_too_large")
-        upload_url = str(self._call("requestSendFile", {"type": kind}).get("upload_url") or "")
+        upload_url = str(self._call("requestSendFile", {"type": "File"}).get("upload_url") or "")  # File keeps the exact bytes
         if not upload_url.startswith("https://"):
             raise MegaStorageError(f"{self.name}_upload_url_invalid")
         mime = mimetypes.guess_type(path.name)[0] or "application/octet-stream"

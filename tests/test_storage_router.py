@@ -189,7 +189,7 @@ class VaultTests(unittest.TestCase):
         key = v.upload(tmpfile(), "staging")
         self.assertEqual(key, "/Rubika-Agent/staging/@rb/123/77/v.mp4")
         self.assertIn("/TOKEN/requestSendFile", s.calls[0][1])
-        self.assertEqual(s.calls[0][2]["json"], {"type": "Video"})
+        self.assertEqual(s.calls[0][2]["json"], {"type": "File"})
         self.assertEqual(s.calls[2][2]["json"]["chat_id"], "c0chat")
 
     def test_upload_errors_become_storage_errors(self):

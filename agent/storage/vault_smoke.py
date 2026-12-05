@@ -55,7 +55,9 @@ def run(env, provider=None) -> dict:
             report["steps"]["upload"] = "ok"
             got = provider.download(key, Path(tmp) / "back")
             report["steps"]["download"] = "ok"
-            report["steps"]["hash_match"] = hashlib.sha256(got.read_bytes()).hexdigest() == want
+            data_out = got.read_bytes()
+            report["steps"]["hash_match"] = hashlib.sha256(data_out).hexdigest() == want
+            report["sizes"] = [src.stat().st_size, len(data_out)]
         except MegaStorageError as exc:
             report["error"] = str(getattr(exc, "code", exc))[:80]
         finally:
