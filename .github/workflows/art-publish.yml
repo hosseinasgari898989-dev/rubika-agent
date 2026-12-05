@@ -36,7 +36,7 @@ jobs:
       RUBIKA_AGENT_ART_DAILY_CAP: ${{ vars.RUBIKA_AGENT_ART_DAILY_CAP || '' }}
     steps:
       - name: Check out the automation code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: main
           persist-credentials: false
