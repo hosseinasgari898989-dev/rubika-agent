@@ -26,7 +26,7 @@ jobs:
       STORAGE_PROVIDERS_JSON: ${{ vars.STORAGE_PROVIDERS_JSON || '' }}
     steps:
       - name: Check out the automation code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: main
           persist-credentials: false
