@@ -35,6 +35,7 @@ from scripts import subtitle_pipeline
 from agent.brain.official import evaluate_official_media
 from agent.brain.pipeline import StagedMedia
 from agent.storage.mega import MegaStorage, sha256_file
+from agent.storage.router import wrap_storage
 from agent.brain.failed_media import preserve_failed_media
 from agent.brain.mob_x_rubika import (
     upload_preview_media, send_owner_preview, send_owner_translation_failure,
@@ -1125,7 +1126,7 @@ def process_job(job: dict, client: WorkerClient, *, session: requests.Session | 
         evaluation = evaluate_official_media(candidate, inspection)
         if evaluation.decision != "eligible":
             raise MobXLinkError("mob_x_media_validation_failed")
-        selected_storage = storage or MegaStorage()
+        selected_storage = storage or wrap_storage(MegaStorage())
         publish_path = str(unique_mob_x_media_path(publish_path, external_id, temp, media_type))
         storage_key = selected_storage.upload(publish_path, "official")
         rubika_token = os.getenv("RUBIKA_TOKEN", "")

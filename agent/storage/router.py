@@ -1,7 +1,7 @@
 """Multi-provider storage router: Mega stays primary, extra providers (Rubika vault) take over near full.
 
 - Only media directories rotate (ROTATING_DIRS). Ledgers/state/failed stay on the primary.
-- Keys: Mega keeps its plain "/Rubika-Agent/..." path; other providers use "<name>:/Rubika-Agent/...".
+- Keys: Mega keeps its plain "/Rubika-Agent/<dir>/<file>" path; the Rubika vault uses "/Rubika-Agent/<dir>/@<name>/<ids>/<file>" (still under the Mega root).
 - A provider is skipped for new uploads once used >= switch_percent of its quota (default 85).
 - If an upload fails on one provider the next one is tried; the error is raised only if all fail.
 - `build_storage()` returns the plain MegaStorage when no extra provider is configured.
@@ -65,11 +65,11 @@ class StorageRouter:
 
     # provider selection ------------------------------------------------
     def _provider_for_key(self, key: str):
-        if isinstance(key, str) and key.startswith("/"):
-            return self.primary
         for ext in self.extras:
             if ext.owns(key):
                 return ext
+        if isinstance(key, str) and key.startswith("/"):
+            return self.primary
         raise ValueError("unknown_storage_key_provider")
 
     def _fraction(self, provider) -> float | None:
@@ -143,8 +143,12 @@ def _parse_provider(cfg: Mapping[str, Any], env: Mapping[str, str]):
 def build_storage(env: Mapping[str, str] | None = None, *, root: str = "/Rubika-Agent",
                   timeout_seconds: int = 180):
     """Mega only unless STORAGE_PROVIDERS_JSON lists extra providers (never raises on bad config)."""
+    return wrap_storage(MegaStorage(root=root, timeout_seconds=timeout_seconds), env)
+
+
+def wrap_storage(primary, env: Mapping[str, str] | None = None):
+    """Return `primary` itself unless STORAGE_PROVIDERS_JSON lists extra providers."""
     env = os.environ if env is None else env
-    primary = MegaStorage(root=root, timeout_seconds=timeout_seconds)
     raw = (env.get("STORAGE_PROVIDERS_JSON") or "").strip()
     if not raw:
         return primary

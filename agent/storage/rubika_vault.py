@@ -1,7 +1,8 @@
 """Rubika vault: a private channel used as free file storage (no extra account, no card).
 
 Calls are the same ones already proven live by art_publish.py: requestSendFile -> upload -> sendFile,
-getFile -> download_url, deleteMessage. Key: "<name>:/Rubika-Agent/<dir>/<file_id>/<message_id>/<filename>".
+getFile -> download_url, deleteMessage. Key: "/Rubika-Agent/<dir>/@<name>/<file_id>/<message_id>/<filename>"
+(starts with the Mega root so every existing key check passes; Mega cleanups ignore it).
 Usage cannot be measured, so used_bytes() is 0 and the vault is meant to be the LAST provider.
 """
 from __future__ import annotations
@@ -39,7 +40,10 @@ class RubikaVaultProvider:
         self.timings = {"mega_calls": 0, "mega_ms": 0.0}
 
     def owns(self, key) -> bool:
-        return isinstance(key, str) and key.startswith(self.name + ":/")
+        if not isinstance(key, str) or not key.startswith(ROOT + "/"):
+            return False
+        parts = key[len(ROOT) + 1:].split("/")
+        return len(parts) == 5 and parts[1] == "@" + self.name
 
     def _call(self, method, payload):
         try:
@@ -53,15 +57,14 @@ class RubikaVaultProvider:
         return data.get("data") or {}
 
     def _parse(self, key):
-        prefix = self.name + ":" + ROOT + "/"
-        if not isinstance(key, str) or not key.startswith(prefix):
+        if not self.owns(key):
             raise ValueError("key_not_for_this_provider")
-        parts = key[len(prefix):].split("/")
-        if len(parts) != 4 or not _ID.match(parts[1]) or not _ID.match(parts[2]):
+        parts = key[len(ROOT) + 1:].split("/")
+        if not _ID.match(parts[2]) or not _ID.match(parts[3]):
             raise ValueError("invalid_vault_key")
-        if parts[3] in {"", ".", ".."} or "\\" in parts[3]:
+        if parts[4] in {"", ".", ".."} or "\\" in parts[4]:
             raise ValueError("invalid_vault_key")
-        return parts[0], parts[1], parts[2], parts[3]
+        return parts[0], parts[2], parts[3], parts[4]
 
     def upload(self, local_path, relative_dir="staging") -> str:
         path = Path(local_path)
@@ -92,7 +95,7 @@ class RubikaVaultProvider:
         message_id = str(sent.get("message_id") or "")
         if not _ID.match(message_id):
             raise MegaStorageError(f"{self.name}_send_no_message_id")
-        return f"{self.name}:{ROOT}/{folder}/{file_id}/{message_id}/{path.name}"
+        return f"{ROOT}/{folder}/@{self.name}/{file_id}/{message_id}/{path.name}"
 
     def download(self, key, destination_dir) -> Path:
         _folder, file_id, _mid, filename = self._parse(key)

@@ -32,6 +32,7 @@ from agent.brain.relay_client import AuthorizedYouTubeRelay
 from agent.brain.rubika_publisher import RubikaPublisher, assert_test_channel_destination
 from agent.brain.vision_moderator import CloudflareVideoModerator
 from agent.storage.mega import MegaStorage
+from agent.storage.router import wrap_storage
 from agent.brain.edit_caption import EDIT_CAPTION
 from agent.source_policy import delivery_enabled, has_required_any_keyword
 
@@ -412,7 +413,7 @@ def _run_one(
         raise RuntimeError("candidate_offset_out_of_range")
 
     cloud = CloudState(api_url, token)
-    storage = MegaStorage(root="/Rubika-Agent", timeout_seconds=180)
+    storage = wrap_storage(MegaStorage(root="/Rubika-Agent", timeout_seconds=180))
     if timings is not None:
         timings["_cloud"] = cloud
         timings["_storage"] = storage
