@@ -18,9 +18,9 @@ jobs:
     timeout-minutes: 15
     env:
       AGENT_API_BASE_URL: https://rubika-agent.h98609294.workers.dev
-      AGENT_API_TOKEN: \${{ secrets.AGENT_API_TOKEN }}
-      RUBIKA_TOKEN: \${{ secrets.RUBIKA_TOKEN }}
-      STORAGE_PROVIDERS_JSON: \${{ vars.STORAGE_PROVIDERS_JSON || '' }}
+      AGENT_API_TOKEN: ${{ secrets.AGENT_API_TOKEN }}
+      RUBIKA_TOKEN: ${{ secrets.RUBIKA_TOKEN }}
+      STORAGE_PROVIDERS_JSON: ${{ vars.STORAGE_PROVIDERS_JSON || '' }}
     steps:
       - uses: actions/checkout@v4
         with:
