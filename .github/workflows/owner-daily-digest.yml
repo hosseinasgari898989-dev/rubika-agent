@@ -22,7 +22,7 @@ jobs:
       RUBIKA_TOKEN: ${{ secrets.RUBIKA_TOKEN }}
       RUBIKA_OWNER_CHAT_ID: ${{ secrets.RUBIKA_OWNER_CHAT_ID }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: actions/setup-python@v5
