@@ -12,7 +12,7 @@ SCRIPT = ROOT / "termux" / "pkg_index_retry.sh"
 
 
 class TermuxPackageIndexRetryTests(unittest.TestCase):
-    def run_retry(self, fail_first: int, fail_status: int = 100):
+    def run_retry(self, fail_first: int, fail_status: int = 100, prefix: Path | None = None):
         with tempfile.TemporaryDirectory() as temporary:
             temp = Path(temporary)
             bin_dir = temp / "bin"
@@ -61,6 +61,8 @@ exit 0
                     "PKG_FAIL_STATUS": str(fail_status),
                 }
             )
+            if prefix is not None:
+                env["PREFIX"] = str(prefix)
             result = subprocess.run(
                 ["sh", str(SCRIPT)],
                 check=False,
@@ -90,6 +92,30 @@ exit 0
         self.assertEqual(sleeps, ["2", "4"])
         self.assertIn("TERMUX_ERROR_CODE=TERMUX_PKG_INDEX_FETCH_FAILED", result.stderr)
         self.assertIn("TERMUX_PKG_INDEX_FETCH_ATTEMPT=3/3", result.stdout)
+
+    def test_failed_fetch_switches_to_official_mirrors_when_prefix_is_set(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            prefix = Path(temporary) / "usr"
+            (prefix / "etc" / "apt").mkdir(parents=True)
+            sources = prefix / "etc" / "apt" / "sources.list"
+            sources.write_text("deb https://mirror.textcord.xyz/termux/termux-main stable main\n", encoding="utf-8")
+            result, calls, sleeps = self.run_retry(fail_first=2, prefix=prefix)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(calls, 3)
+            self.assertEqual(sleeps, ["2", "4"])
+            self.assertIn("TERMUX_PKG_MIRROR_SWITCHED_TO=https://packages-cf.termux.dev/apt/termux-main", result.stdout)
+            self.assertIn("TERMUX_PKG_MIRROR_SWITCHED_TO=https://packages.termux.dev/apt/termux-main", result.stdout)
+            self.assertEqual(sources.read_text(encoding="utf-8"), "deb https://packages.termux.dev/apt/termux-main stable main\n")
+
+    def test_first_attempt_success_keeps_the_original_mirror(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            prefix = Path(temporary) / "usr"
+            (prefix / "etc" / "apt").mkdir(parents=True)
+            sources = prefix / "etc" / "apt" / "sources.list"
+            sources.write_text("deb https://mirror.example/termux-main stable main\n", encoding="utf-8")
+            result, calls, _sleeps = self.run_retry(fail_first=0, prefix=prefix)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(sources.read_text(encoding="utf-8"), "deb https://mirror.example/termux-main stable main\n")
 
     def test_success_on_first_attempt_does_not_sleep_or_retry(self):
         result, calls, sleeps = self.run_retry(fail_first=0)
