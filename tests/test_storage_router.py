@@ -7,7 +7,7 @@ from pathlib import Path
 
 from agent.storage.mega import MegaStorage, MegaStorageError
 from agent.storage.rubika_vault import RubikaVaultProvider
-from agent.storage.router import StorageRouter, build_storage, mega_used_fraction
+from agent.storage.router import StorageRouter, build_storage, mega_used_fraction, wrap_storage
 
 
 class FakeMega:
@@ -187,7 +187,7 @@ class VaultTests(unittest.TestCase):
     def test_upload_returns_key_with_ids(self):
         v, s = self.vault([ok({"upload_url": "https://up.example/x"}), FakeResp({"data": {"file_id": "123"}}), ok({"message_id": "77"})])
         key = v.upload(tmpfile(), "staging")
-        self.assertEqual(key, "rb:/Rubika-Agent/staging/123/77/v.mp4")
+        self.assertEqual(key, "/Rubika-Agent/staging/@rb/123/77/v.mp4")
         self.assertIn("/TOKEN/requestSendFile", s.calls[0][1])
         self.assertEqual(s.calls[0][2]["json"], {"type": "Video"})
         self.assertEqual(s.calls[2][2]["json"]["chat_id"], "c0chat")
@@ -205,25 +205,43 @@ class VaultTests(unittest.TestCase):
 
     def test_download_writes_file(self):
         v, _ = self.vault([ok({"download_url": "https://dl.example/f"})], [FakeResp(chunks=[b"ab", b"cd"])])
-        out = v.download("rb:/Rubika-Agent/staging/123/77/v.mp4", tempfile.mkdtemp())
+        out = v.download("/Rubika-Agent/staging/@rb/123/77/v.mp4", tempfile.mkdtemp())
         self.assertEqual(out.read_bytes(), b"abcd")
 
     def test_delete_calls_deleteMessage(self):
         v, s = self.vault([ok({})])
-        v.delete("rb:/Rubika-Agent/staging/123/77/v.mp4")
+        v.delete("/Rubika-Agent/staging/@rb/123/77/v.mp4")
         self.assertIn("/deleteMessage", s.calls[0][1])
         self.assertEqual(s.calls[0][2]["json"], {"chat_id": "c0chat", "message_id": "77"})
 
     def test_key_safety(self):
         v, _ = self.vault()
-        for bad in ("rb:/Rubika-Agent/staging/../77/v.mp4", "rb:/Rubika-Agent/staging/1/2", "zz:/Rubika-Agent/staging/1/2/v.mp4",
-                    "rb:/other/staging/1/2/v.mp4", "rb:/Rubika-Agent/staging/1/2/.."):
+        for bad in ("/Rubika-Agent/staging/@rb/../77/v.mp4", "/Rubika-Agent/staging/@rb/1/2", "/Rubika-Agent/staging/@zz/1/2/v.mp4",
+                    "/other/staging/@rb/1/2/v.mp4", "/Rubika-Agent/staging/@rb/1/2/..", "/Rubika-Agent/staging/v.mp4"):
             with self.assertRaises(ValueError):
                 v._parse(bad)
         with self.assertRaises(ValueError):
             RubikaVaultProvider("Bad Name", "t", "c")
         with self.assertRaises(ValueError):
             RubikaVaultProvider("rb", "", "c")
+
+    def test_router_dispatches_vault_and_mega_keys(self):
+        v, s = self.vault([ok({})])
+        m = FakeMega()
+        r = StorageRouter(m, [v], primary_fraction=lambda: 0.1)
+        r.delete("/Rubika-Agent/staging/@rb/123/77/v.mp4")
+        self.assertIn("/deleteMessage", s.calls[0][1])
+        r.delete("/Rubika-Agent/staging/b.mp4")
+        self.assertEqual(m.deleted, ["/Rubika-Agent/staging/b.mp4"])
+
+    def test_wrap_storage_returns_primary_without_config(self):
+        m = FakeMega()
+        self.assertIs(wrap_storage(m, {}), m)
+        self.assertIs(wrap_storage(m, {"STORAGE_PROVIDERS_JSON": "bad"}), m)
+        cfg = json.dumps([{"name": "rb", "type": "rubika", "chat_id": "c0vault"}])
+        r = wrap_storage(m, {"STORAGE_PROVIDERS_JSON": cfg, "RUBIKA_TOKEN": "t"})
+        self.assertIsInstance(r, StorageRouter)
+        self.assertIs(r.primary, m)
 
     def test_size_limits_by_type(self):
         v, s = self.vault()
@@ -242,7 +260,7 @@ class VaultTests(unittest.TestCase):
     def test_router_uses_vault_when_mega_full(self):
         v, _ = self.vault([ok({"upload_url": "https://up.example/x"}), FakeResp({"data": {"file_id": "9"}}), ok({"message_id": "5"})])
         r = StorageRouter(FakeMega(), [v], primary_fraction=lambda: 0.9)
-        self.assertEqual(r.upload(tmpfile(), "staging"), "rb:/Rubika-Agent/staging/9/5/v.mp4")
+        self.assertEqual(r.upload(tmpfile(), "staging"), "/Rubika-Agent/staging/@rb/9/5/v.mp4")
 
 
 if __name__ == "__main__":

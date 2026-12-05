@@ -203,6 +203,8 @@ jobs:
           RUBIKA_OWNER_CHAT_ID: ${{ secrets.RUBIKA_OWNER_CHAT_ID }}
           MOB_X_PANEL_LINK_ID: ${{ inputs.panel_link_id }}
           MOB_X_TEST_FORCE_PREVIEW_FAIL: ${{ vars.MOB_X_TEST_FORCE_PREVIEW_FAIL || '' }}
+          STORAGE_PROVIDERS_JSON: ${{ vars.STORAGE_PROVIDERS_JSON || '' }}
+          RUBIKA_STORAGE_SWITCH_PERCENT: ${{ vars.RUBIKA_STORAGE_SWITCH_PERCENT || '85' }}
         run: |
           set -euo pipefail
           if [ -n "${MOB_X_PANEL_LINK_ID:-}" ]; then

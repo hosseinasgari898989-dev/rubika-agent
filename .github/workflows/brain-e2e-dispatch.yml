@@ -24,6 +24,8 @@ jobs:
       RUBIKA_TOKEN: ${{ secrets.RUBIKA_TOKEN }}
       MEGA_EMAIL: ${{ secrets.MEGA_EMAIL }}
       MEGA_PASSWORD: ${{ secrets.MEGA_PASSWORD }}
+      STORAGE_PROVIDERS_JSON: ${{ vars.STORAGE_PROVIDERS_JSON || '' }}
+      RUBIKA_STORAGE_SWITCH_PERCENT: ${{ vars.RUBIKA_STORAGE_SWITCH_PERCENT || '85' }}
       RUBIKA_CHANNEL_GUID: ${{ secrets.RUBIKA_CHANNEL_GUID }}
       COBALT_API_URL: http://127.0.0.1:9000/
       RELAY_BASE_URL: ${{ secrets.RELAY_BASE_URL }}
