@@ -225,6 +225,20 @@ class VaultTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             RubikaVaultProvider("rb", "", "c")
 
+    def test_size_limits_by_type(self):
+        v, s = self.vault()
+        big = Path(tempfile.mkdtemp()) / "v.mp4"
+        with big.open("wb") as fh:
+            fh.truncate(50 * 1024 * 1024 + 1)
+        with self.assertRaises(MegaStorageError):
+            v.upload(big, "staging")
+        img = Path(tempfile.mkdtemp()) / "a.png"
+        with img.open("wb") as fh:
+            fh.truncate(10 * 1024 * 1024 + 1)
+        with self.assertRaises(MegaStorageError):
+            v.upload(img, "staging")
+        self.assertEqual(s.calls, [])
+
     def test_router_uses_vault_when_mega_full(self):
         v, _ = self.vault([ok({"upload_url": "https://up.example/x"}), FakeResp({"data": {"file_id": "9"}}), ok({"message_id": "5"})])
         r = StorageRouter(FakeMega(), [v], primary_fraction=lambda: 0.9)

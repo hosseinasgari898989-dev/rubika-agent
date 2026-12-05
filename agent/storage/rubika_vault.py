@@ -16,7 +16,8 @@ from agent.storage.mega import MegaStorageError
 
 API = "https://botapi.rubika.ir/v3"
 ROOT = "/Rubika-Agent"
-MAX_BYTES = 150 * 1024 * 1024
+MAX_IMAGE_BYTES = 10 * 1024 * 1024
+MAX_VIDEO_BYTES = 50 * 1024 * 1024
 _NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,19}$")
 _ID = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
 _VIDEO = {".mp4", ".m4v", ".mov", ".webm"}
@@ -66,13 +67,14 @@ class RubikaVaultProvider:
         path = Path(local_path)
         if not path.is_file() or path.stat().st_size <= 0:
             raise MegaStorageError("local_file_missing_or_empty")
-        if path.stat().st_size > MAX_BYTES:
-            raise MegaStorageError(f"{self.name}_file_too_large")
         folder = "/".join(p for p in relative_dir.split("/") if p) or "staging"
         if ".." in folder.split("/") or "/" in folder:
             raise ValueError("invalid_relative_directory")
         suffix = path.suffix.lower()
         kind = "Video" if suffix in _VIDEO else "Image" if suffix in _IMAGE else "File"
+        limit = MAX_IMAGE_BYTES if kind == "Image" else MAX_VIDEO_BYTES
+        if path.stat().st_size > limit:
+            raise MegaStorageError(f"{self.name}_file_too_large")
         upload_url = str(self._call("requestSendFile", {"type": kind}).get("upload_url") or "")
         if not upload_url.startswith("https://"):
             raise MegaStorageError(f"{self.name}_upload_url_invalid")
