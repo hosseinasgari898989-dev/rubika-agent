@@ -67,7 +67,7 @@ jobs:
           echo "This run is locked to one item and the Rubika test channel."
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: "22"
 
