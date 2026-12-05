@@ -3,6 +3,16 @@
 # are deliberately left to the caller and keep their existing fail-closed path.
 set -eu
 
+# When a mirror answers 429/5xx, retrying the same mirror does not help: fall back to the official repos.
+switch_mirror() {
+  if [ -z "${PREFIX:-}" ] || [ ! -d "$PREFIX/etc/apt" ]; then
+    return 0
+  fi
+  rm -f "$PREFIX/etc/apt/sources.list"
+  printf 'deb %s stable main\n' "$1" > "$PREFIX/etc/apt/sources.list"
+  printf 'TERMUX_PKG_MIRROR_SWITCHED_TO=%s\n' "$1"
+}
+
 attempt=1
 last_status=1
 while [ "$attempt" -le 3 ]; do
@@ -17,8 +27,8 @@ while [ "$attempt" -le 3 ]; do
 
   if [ "$attempt" -lt 3 ]; then
     case "$attempt" in
-      1) delay=2 ;;
-      2) delay=4 ;;
+      1) delay=2; switch_mirror "https://packages-cf.termux.dev/apt/termux-main" ;;
+      2) delay=4; switch_mirror "https://packages.termux.dev/apt/termux-main" ;;
     esac
     printf 'TERMUX_PKG_INDEX_FETCH_RETRY_IN_SECONDS=%s\n' "$delay"
     sleep "$delay"
