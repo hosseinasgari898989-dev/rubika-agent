@@ -162,6 +162,16 @@ class DownloadTest(unittest.TestCase):
             (path, vid, err), _ = self._run(d, {}, stderr="ERROR: login required")
         self.assertEqual((path, err), (None, "login_required"))
 
+    def test_failure_prints_a_short_stderr_tail_for_the_actions_log(self):
+        import contextlib
+        import io
+        import tempfile
+        out = io.StringIO()
+        with tempfile.TemporaryDirectory() as d, contextlib.redirect_stdout(out):
+            (_path, _vid, err), _ = self._run(d, {}, stderr="ERROR: Unable to extract\nsecond line")
+        self.assertEqual(err, "download_failed")
+        self.assertIn("yt_dlp_failed exit=0 tail=ERROR: Unable to extract | second line", out.getvalue())
+
     def test_oversize_rejected(self):
         import tempfile
         with tempfile.TemporaryDirectory() as d:
