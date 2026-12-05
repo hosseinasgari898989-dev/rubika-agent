@@ -31,7 +31,7 @@ pydantic-core==2.50.5
 python-dotenv==1.2.4
 pyyaml==6.0.4
 requests==2.34.2
-rubka==8.1.7
+rubka==8.1.13
 soupsieve==4.1.4
 starlette==1.10.0
 tqdm==4.70.1
