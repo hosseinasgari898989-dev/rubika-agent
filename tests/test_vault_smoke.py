@@ -44,6 +44,7 @@ class VaultSmokeTests(unittest.TestCase):
         v = GoodVault()
         report = vault_smoke.run({}, v)
         self.assertTrue(report["ok"])
+        self.assertEqual(report["sizes"][0], report["sizes"][1])
         self.assertEqual(v.deleted, ["/Rubika-Agent/staging/@rb/1/2/x.png"])
 
     def test_hash_mismatch_fails_but_still_deletes(self):
