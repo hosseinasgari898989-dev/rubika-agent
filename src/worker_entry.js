@@ -4,6 +4,7 @@ import base from "./index.js";
 import { handleArtEvent } from "./art_intake.js";
 import { handleArtApi } from "./art_api.js";
 import { handleDlApi } from "./dl_api.js";
+import { runD1Guard } from "./d1_guard.js";
 
 export default {
   async fetch(request, env, ctx) {
@@ -25,5 +26,12 @@ export default {
     } catch { /* never block the normal panel */ }
     return base.fetch(request, env, ctx);
   },
-  scheduled: (controller, env, ctx) => base.scheduled(controller, env, ctx),
+  scheduled: async (controller, env, ctx) => {
+    try {
+      return await base.scheduled(controller, env, ctx);
+    } finally {
+      const guard = runD1Guard(env).catch(() => {});
+      if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(guard); else await guard;
+    }
+  },
 };
