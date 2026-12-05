@@ -1,0 +1,43 @@
+name: Storage vault smoke test
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_vault_test:
+        description: "Upload one tiny PNG to the private vault channel, download it, compare, then delete it"
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rubika-agent-storage-vault-smoke
+  cancel-in-progress: false
+
+jobs:
+  vault-smoke:
+    if: ${{ inputs.confirm_vault_test == true }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      RUBIKA_TOKEN: ${{ secrets.RUBIKA_TOKEN }}
+      STORAGE_PROVIDERS_JSON: ${{ vars.STORAGE_PROVIDERS_JSON || '' }}
+    steps:
+      - name: Check out the automation code
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install project Python dependencies
+        run: python -m pip install --disable-pip-version-check -c requirements-lock.txt -r requirements.txt
+
+      - name: Run the vault round trip
+        run: python -m agent.storage.vault_smoke
