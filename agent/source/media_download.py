@@ -12,6 +12,7 @@ import tempfile
 import time
 from urllib.parse import urlsplit
 
+from agent.source import media_photos
 from agent.source.art_publish import _api, _rubika, _upload, publishing_allowed
 
 ALLOWED_HOSTS = {
@@ -48,6 +49,8 @@ def classify(stderr: str) -> str:
         return "too_long"
     if "larger than max-filesize" in text or "file is larger" in text:
         return "too_large"
+    if "no video formats found" in text or ("unsupported url" in text and "/photo/" in text):
+        return "photo_post"
     if any(word in text for word in ("login required", "log in", "sign in", "cookies", "rate-limit", "rate limit", "private")):
         return "login_required"
     if any(word in text for word in ("unavailable", "not found", "404", "removed", "no video")):
@@ -99,6 +102,40 @@ def resolved_key(url: str, video_id: str | None) -> str | None:
     return ("ig:" if is_instagram(url) else "tt:") + video_id
 
 
+def send_photos(env: dict, item: dict, url: str, workdir: str, mark) -> str:
+    """Photo posts: up to MAX_PHOTOS pictures as separate replies. Never cached (a cache hit would resend one picture)."""
+    paths, error = media_photos.fetch_photos(url, workdir, env)
+    if error or not paths:
+        mark({"status": "failed", "error": error or "download_failed"})
+        return error or "download_failed"
+    token = env["RUBIKA_TOKEN"]
+    uploaded = []
+    try:
+        for path in paths:
+            with open(path, "rb") as handle:
+                body = handle.read()
+            upload_url = _rubika(token, "requestSendFile", {"type": "Image"}).get("upload_url")
+            uploaded.append(_upload(str(upload_url), body, os.path.basename(path)))
+    except Exception as exc:  # nothing was posted yet, so the member may retry
+        mark({"status": "failed", "error": "upload_failed"})
+        return "upload_failed:" + type(exc).__name__
+    if not mark({"status": "sending"}).get("updated"):
+        return "job_no_longer_running"
+    for index, file_id in enumerate(uploaded):
+        try:
+            _rubika(token, "sendFile", {"chat_id": item["chat_id"], "file_id": file_id, "reply_to_message_id": item["reply_mid"]})
+        except Exception as exc:  # some pictures may already be posted: never retry automatically
+            mark({"status": "uncertain"})
+            return "send_uncertain:" + type(exc).__name__
+        if index + 1 < len(uploaded):
+            time.sleep(1)
+    try:
+        mark({"status": "done", "file_id": uploaded[0], "no_cache": True})
+    except Exception:
+        return "sent_mark_failed"
+    return "sent_photos:%d" % len(uploaded)
+
+
 def process(env: dict, item: dict) -> str:
     job_id = int(item["id"])
     url = str(item.get("url") or "")
@@ -109,6 +146,8 @@ def process(env: dict, item: dict) -> str:
     token = env["RUBIKA_TOKEN"]
     with tempfile.TemporaryDirectory(prefix="dl") as workdir:
         video, video_id, error = download(url, workdir, env)
+        if error == "photo_post":
+            return send_photos(env, item, url, workdir, mark)
         if error or not video:
             mark({"status": "failed", "error": error or "download_failed"})
             return error or "download_failed"

@@ -34,6 +34,9 @@ class HelpersTest(unittest.TestCase):
         self.assertEqual(md.classify("ERROR: login required"), "login_required")
         self.assertEqual(md.classify("ERROR: Video unavailable"), "unavailable")
         self.assertEqual(md.classify("boom"), "download_failed")
+        self.assertEqual(md.classify("ERROR: [Instagram] X: No video formats found!; please report this issue"), "photo_post")
+        self.assertEqual(md.classify("ERROR: Unsupported URL: https://www.tiktok.com/@u/photo/7615995596096163090"), "photo_post")
+        self.assertEqual(md.classify("ERROR: Unsupported URL: https://example.com/x"), "download_failed")
 
     def test_resolved_key_and_limits(self):
         self.assertEqual(md.resolved_key("https://www.instagram.com/reel/A/", "ABCDE12345"), "ig:ABCDE12345")
@@ -106,6 +109,63 @@ class ProcessTest(unittest.TestCase):
         with mock.patch.object(md, "download", fake_download), mock.patch.object(md, "_rubika", rubika):
             self.assertTrue(md.process(ENV, ITEM).startswith("send_uncertain"))
         self.assertEqual([m["status"] for m in self.rec.marks], ["sending", "uncertain"])
+
+
+class PhotoProcessTest(unittest.TestCase):
+    def setUp(self):
+        self.rec = Recorder()
+        self.patches = [
+            mock.patch.object(md, "_api", self.rec.api),
+            mock.patch.object(md, "_upload", return_value="newfid"),
+        ]
+        for p in self.patches:
+            p.start()
+        self.addCleanup(lambda: [p.stop() for p in self.patches])
+
+    def _photos(self, workdir, count=2):
+        paths = []
+        for index in range(count):
+            path = "%s/photo%d.jpg" % (workdir, index + 1)
+            open(path, "wb").write(b"img")
+            paths.append(path)
+        return paths
+
+    def _run(self, rubika, fetch_error=""):
+        def fake_fetch(url, workdir, env):
+            return ([] if fetch_error else self._photos(workdir)), fetch_error
+        with mock.patch.object(md, "download", return_value=(None, None, "photo_post")), \
+                mock.patch.object(md.media_photos, "fetch_photos", fake_fetch), \
+                mock.patch.object(md, "_rubika", rubika), mock.patch.object(md.time, "sleep"):
+            return md.process(ENV, ITEM)
+
+    def test_photos_are_sent_one_by_one_and_never_cached(self):
+        rubika = mock.Mock(side_effect=[{"upload_url": "https://up"}, {"upload_url": "https://up"}, {"message_id": "a"}, {"message_id": "b"}])
+        self.assertEqual(self._run(rubika), "sent_photos:2")
+        self.assertEqual([m["status"] for m in self.rec.marks], ["sending", "done"])
+        self.assertEqual(self.rec.marks[1], {"id": 7, "status": "done", "file_id": "newfid", "no_cache": True})
+        methods = [c.args[1:] for c in rubika.call_args_list]
+        self.assertEqual(methods[0], ("requestSendFile", {"type": "Image"}))
+        self.assertEqual(methods[2], ("sendFile", {"chat_id": "g0X", "file_id": "newfid", "reply_to_message_id": "m1"}))
+        self.assertEqual(len([m for m in methods if m[0] == "sendFile"]), 2)
+
+    def test_photo_fetch_error_marks_failed(self):
+        self.assertEqual(self._run(mock.Mock(), fetch_error="unavailable"), "unavailable")
+        self.assertEqual(self.rec.marks, [{"id": 7, "status": "failed", "error": "unavailable"}])
+
+    def test_photo_upload_failure_is_retryable(self):
+        self.assertTrue(self._run(mock.Mock(side_effect=RuntimeError("x"))).startswith("upload_failed"))
+        self.assertEqual(self.rec.marks, [{"id": 7, "status": "failed", "error": "upload_failed"}])
+
+    def test_photo_send_failure_is_uncertain(self):
+        rubika = mock.Mock(side_effect=[{"upload_url": "https://up"}, {"upload_url": "https://up"}, {"message_id": "a"}, RuntimeError("t")])
+        self.assertTrue(self._run(rubika).startswith("send_uncertain"))
+        self.assertEqual([m["status"] for m in self.rec.marks], ["sending", "uncertain"])
+
+    def test_expired_photo_job_posts_nothing(self):
+        self.rec.sending_ok = False
+        rubika = mock.Mock(return_value={"upload_url": "https://up"})
+        self.assertEqual(self._run(rubika), "job_no_longer_running")
+        self.assertNotIn("sendFile", [c.args[1] for c in rubika.call_args_list])
 
 
 class RunTest(unittest.TestCase):

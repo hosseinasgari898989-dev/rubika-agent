@@ -14,7 +14,7 @@ concurrency:
 jobs:
   download:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     env:
       AGENT_API_BASE_URL: https://rubika-agent.h98609294.workers.dev
       AGENT_API_TOKEN: ${{ secrets.AGENT_API_TOKEN }}
@@ -33,9 +33,27 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Set up Node.js (photo posts only use it when needed)
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: "9.6.0"
+
+      - name: Check out pinned Cobalt source (started only for photo posts)
+        uses: actions/checkout@v4
+        with:
+          repository: imputnet/cobalt
+          ref: a636575b09de1fc55d9b8cd98cac88f5f2f16b42
+          path: cobalt-src
+          persist-credentials: false
+
       - name: Install downloader
         # Unpinned on purpose: Instagram/TikTok extractors break every few weeks and need the newest yt-dlp.
-        run: python -m pip install -c requirements-lock.txt yt-dlp
+        run: python -m pip install -c requirements-lock.txt requests yt-dlp
 
-      - name: Download queued videos
+      - name: Download queued videos and photo posts
         run: python -m agent.source.media_download
