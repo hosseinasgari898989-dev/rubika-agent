@@ -161,6 +161,98 @@ def probe_sample(url: str, runner=subprocess.run) -> dict:
     return report
 
 
+UA = {"User-Agent": "rubika-agent-brain/1.0"}
+SAAVN_BASES = ("https://saavn.dev", "https://jiosaavn-api-privatecvc2.vercel.app")
+PIPED_BASES = ("https://pipedapi.kavin.rocks", "https://api.piped.private.coffee", "https://pipedapi.adminforge.de")
+INVIDIOUS_BASES = ("https://inv.nadeko.net", "https://invidious.nerdvpn.de", "https://yewtu.be")
+
+
+def _host(base: str) -> str:
+    return base.split("//", 1)[-1]
+
+
+def fetch_size(session, url: str) -> dict:
+    """Streams a file and only counts bytes (never stores it)."""
+    total = 0
+    try:
+        with session.get(url, stream=True, timeout=(15, 60), headers=UA) as reply:
+            if reply.status_code != 200:
+                return {"ok": False, "error": "download_http_%s" % reply.status_code}
+            for chunk in reply.iter_content(256 * 1024):
+                total += len(chunk)
+                if total > MAX_BYTES:
+                    break
+    except requests.RequestException:
+        return {"ok": False, "error": "download_failed"}
+    return {"ok": total > 100_000, "bytes": total}
+
+
+def _json(session, url: str):
+    try:
+        reply = session.get(url, timeout=30, headers=UA)
+        return reply.json() if reply.status_code == 200 else None
+    except (requests.RequestException, ValueError):
+        return None
+
+
+def try_deezer(query: str, session) -> dict:
+    data = _json(session, "https://api.deezer.com/search?limit=1&q=" + requests.utils.quote(query))
+    track = ((data or {}).get("data") or [None])[0]
+    if not isinstance(track, dict):
+        return {"ok": False, "error": "no_result"}
+    out = {"title": str(track.get("title") or "")[:60], "seconds": track.get("duration"), "preview_only": True}
+    preview = track.get("preview")
+    out.update(fetch_size(session, preview) if isinstance(preview, str) and preview.startswith("https://") else {"ok": False, "error": "no_preview"})
+    return out
+
+
+def try_saavn(base: str, query: str, session) -> dict:
+    data = _json(session, base + "/api/search/songs?limit=1&query=" + requests.utils.quote(query))
+    results = (((data or {}).get("data") or {}).get("results")) or []
+    if not results or not isinstance(results[0], dict):
+        return {"ok": False, "error": "no_result"}
+    song = results[0]
+    links = [item for item in (song.get("downloadUrl") or []) if isinstance(item, dict) and str(item.get("url") or "").startswith("https://")]
+    if not links:
+        return {"ok": False, "error": "no_download_url"}
+    out = {"title": str(song.get("name") or "")[:60], "seconds": song.get("duration")}
+    out.update(fetch_size(session, links[-1]["url"]))
+    return out
+
+
+def try_piped(base: str, query: str, session) -> dict:
+    data = _json(session, base + "/search?filter=music_songs&q=" + requests.utils.quote(query))
+    items = (data or {}).get("items") or []
+    video = next((i.get("url") for i in items if isinstance(i, dict) and str(i.get("url") or "").startswith("/watch?v=")), "")
+    if not video:
+        return {"ok": False, "error": "no_result"}
+    streams = _json(session, base + "/streams/" + video.split("=", 1)[1])
+    audio = [a for a in ((streams or {}).get("audioStreams") or []) if isinstance(a, dict) and str(a.get("url") or "").startswith("https://")]
+    if not audio:
+        return {"ok": False, "error": "no_audio_stream"}
+    best = max(audio, key=lambda a: int(a.get("bitrate") or 0))
+    return fetch_size(session, best["url"])
+
+
+def try_invidious(base: str, query: str, session) -> dict:
+    data = _json(session, base + "/api/v1/search?type=video&q=" + requests.utils.quote(query))
+    video_id = next((i.get("videoId") for i in (data or []) if isinstance(i, dict) and i.get("videoId")), "") if isinstance(data, list) else ""
+    if not video_id:
+        return {"ok": False, "error": "no_result"}
+    return fetch_size(session, base + "/latest_version?local=true&itag=140&id=" + requests.utils.quote(str(video_id)))
+
+
+def probe_http_sources(query: str, session=None):
+    session = session or requests.Session()
+    yield "deezer_preview", try_deezer(query, session)
+    for base in SAAVN_BASES:
+        yield "saavn:" + _host(base), try_saavn(base, query, session)
+    for base in PIPED_BASES:
+        yield "piped:" + _host(base), try_piped(base, query, session)
+    for base in INVIDIOUS_BASES:
+        yield "invidious:" + _host(base), try_invidious(base, query, session)
+
+
 def run(env: dict, runner=subprocess.run, session=None) -> int:
     queries = parse_queries(env.get("PROBE_QUERIES", ""))
     sample = (env.get("PROBE_SAMPLE_URL") or "").strip()
@@ -175,6 +267,8 @@ def run(env: dict, runner=subprocess.run, session=None) -> int:
         if cobalt_url:
             row = {"q": index, "source": "cobalt_youtube", **try_cobalt(first_search_url(query, runner), cobalt_url, session)}
             print("song_probe", json.dumps(row, sort_keys=True), flush=True)
+        for name, row in probe_http_sources(query, session):
+            print("song_probe", json.dumps({"q": index, "source": name, **row}, sort_keys=True), flush=True)
     if sample:
         if valid_url(sample):
             print("song_probe_sample", json.dumps(probe_sample(sample, runner), sort_keys=True), flush=True)
