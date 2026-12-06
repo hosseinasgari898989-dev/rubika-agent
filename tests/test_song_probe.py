@@ -112,10 +112,10 @@ class ProbeTests(unittest.TestCase):
         buffer = io.StringIO()
         env = {"PROBE_QUERIES": "Artist Song", "PROBE_SAMPLE_URL": "https://www.tiktok.com/@secretuser/video/1", "PROBE_COBALT_URL": ""}
         with contextlib.redirect_stdout(buffer):
-            code = sp.run(env, lambda *a, **k: completed("", "ERROR: boom", 1))
+            code = sp.run(env, lambda *a, **k: completed("", "ERROR: boom", 1), RoutedSession({}))
         text = buffer.getvalue()
         self.assertEqual(code, 0)
-        self.assertEqual(text.count("song_probe {"), len(sp.SOURCES))
+        self.assertEqual(text.count("song_probe {"), len(sp.SOURCES) + 1 + len(sp.SAAVN_BASES) + len(sp.PIPED_BASES) + len(sp.INVIDIOUS_BASES))
         self.assertNotIn("secretuser", text)
         self.assertIn("song_probe_sample", text)
 
@@ -126,6 +126,79 @@ class ProbeTests(unittest.TestCase):
         with contextlib.redirect_stdout(buffer):
             sp.run({"PROBE_SAMPLE_URL": "https://evil.example/x"}, lambda *a, **k: completed())
         self.assertIn('"valid": false', buffer.getvalue())
+
+
+class FakeReply:
+    def __init__(self, status=200, payload=None, chunks=(b"x" * 150_000,)):
+        self.status_code, self._payload, self._chunks = status, payload, chunks
+
+    def json(self):
+        return self._payload
+
+    def iter_content(self, n):
+        return iter(self._chunks)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+class RoutedSession:
+    """Answers GET requests by the first route whose key is contained in the URL."""
+    def __init__(self, routes):
+        self.routes, self.urls = routes, []
+
+    def get(self, url, **kwargs):
+        self.urls.append(url)
+        for key, reply in self.routes.items():
+            if key in url:
+                return reply() if callable(reply) else reply
+        return FakeReply(404)
+
+
+class HttpSourceTests(unittest.TestCase):
+    def test_deezer_preview_is_flagged_preview_only(self):
+        session = RoutedSession({"api.deezer.com": FakeReply(payload={"data": [{"title": "T", "duration": 200, "preview": "https://cdn.example/p.mp3"}]}),
+                                 "cdn.example": FakeReply()})
+        self.assertEqual(sp.try_deezer("a b", session), {"title": "T", "seconds": 200, "preview_only": True, "ok": True, "bytes": 150_000})
+        self.assertEqual(sp.try_deezer("a", RoutedSession({"api.deezer.com": FakeReply(payload={"data": []})}))["error"], "no_result")
+
+    def test_saavn_picks_the_last_download_link(self):
+        payload = {"data": {"results": [{"name": "N", "duration": 180, "downloadUrl": [{"url": "https://a.example/low"}, {"url": "https://a.example/high"}]}]}}
+        session = RoutedSession({"saavn.test": FakeReply(payload=payload), "a.example/high": FakeReply()})
+        out = sp.try_saavn("https://saavn.test", "q", session)
+        self.assertEqual((out["ok"], out["bytes"], out["title"]), (True, 150_000, "N"))
+        self.assertEqual(sp.try_saavn("https://saavn.test", "q", RoutedSession({"saavn.test": FakeReply(payload={"data": {"results": []}})}))["error"], "no_result")
+
+    def test_piped_takes_the_best_audio_stream(self):
+        search = FakeReply(payload={"items": [{"url": "/channel/x"}, {"url": "/watch?v=ID1"}]})
+        streams = FakeReply(payload={"audioStreams": [{"url": "https://p.example/low", "bitrate": 48000}, {"url": "https://p.example/high", "bitrate": 160000}]})
+        session = RoutedSession({"/search": search, "/streams/ID1": streams, "p.example/high": FakeReply()})
+        self.assertEqual(sp.try_piped("https://piped.test", "q", session), {"ok": True, "bytes": 150_000})
+        self.assertEqual(sp.try_piped("https://piped.test", "q", RoutedSession({"/search": FakeReply(payload={"items": []})}))["error"], "no_result")
+
+    def test_invidious_streams_through_the_instance(self):
+        session = RoutedSession({"/api/v1/search": FakeReply(payload=[{"videoId": "V1"}]), "/latest_version": FakeReply()})
+        self.assertEqual(sp.try_invidious("https://inv.test", "q", session), {"ok": True, "bytes": 150_000})
+        self.assertIn("local=true", session.urls[-1])
+        self.assertEqual(sp.try_invidious("https://inv.test", "q", RoutedSession({"/api/v1/search": FakeReply(payload={})}))["error"], "no_result")
+
+    def test_failures_and_small_files(self):
+        self.assertEqual(sp.fetch_size(RoutedSession({"x": FakeReply(status=403)}), "https://x/a"), {"ok": False, "error": "download_http_403"})
+        self.assertEqual(sp.fetch_size(RoutedSession({"x": FakeReply(chunks=(b"a" * 10,))}), "https://x/a"), {"ok": False, "bytes": 10})
+
+    def test_probe_http_sources_lists_every_source_once(self):
+        names = [name for name, _row in sp.probe_http_sources("q", RoutedSession({}))]
+        self.assertEqual(len(names), 1 + len(sp.SAAVN_BASES) + len(sp.PIPED_BASES) + len(sp.INVIDIOUS_BASES))
+        self.assertEqual(names[0], "deezer_preview")
+
+    def test_run_includes_http_sources(self):
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            sp.run({"PROBE_QUERIES": "Artist Song"}, lambda *a, **k: completed("", "ERROR: boom", 1), RoutedSession({}))
+        self.assertEqual(buffer.getvalue().count("song_probe {"), len(sp.SOURCES) + 1 + len(sp.SAAVN_BASES) + len(sp.PIPED_BASES) + len(sp.INVIDIOUS_BASES))
 
 
 if __name__ == "__main__":
