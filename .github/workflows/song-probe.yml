@@ -1,0 +1,110 @@
+name: Song probe (manual evidence only)
+
+on:
+  workflow_dispatch:
+    inputs:
+      queries:
+        description: "Up to 3 song searches separated by | (example: Daft Punk One More Time | Billie Eilish Birds of a Feather)"
+        required: true
+        type: string
+      sample_url:
+        description: "Optional: one TikTok/Instagram link whose music should be recognised (metadata + Shazam)"
+        required: false
+        type: string
+        default: ""
+      use_cobalt:
+        description: "Also try a temporary local Cobalt as one more source (needs about 3 more minutes)"
+        required: true
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rubika-agent-song-probe
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      PROBE_QUERIES: ${{ inputs.queries }}
+      PROBE_SAMPLE_URL: ${{ inputs.sample_url }}
+    steps:
+      - name: Check out the automation code
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install the newest yt-dlp
+        run: python -m pip install --disable-pip-version-check -c requirements-lock.txt requests yt-dlp
+
+      - name: Install Shazam (optional)
+        continue-on-error: true
+        run: python -m pip install --disable-pip-version-check -c requirements-lock.txt shazamio
+
+      - name: Show tool versions
+        run: |
+          ffmpeg -version | head -n 1
+          python -m yt_dlp --version
+
+      - name: Set up Node.js
+        if: ${{ inputs.use_cobalt == true }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Set up pnpm
+        if: ${{ inputs.use_cobalt == true }}
+        uses: pnpm/action-setup@v4
+        with:
+          version: "9.6.0"
+
+      - name: Check out pinned Cobalt source
+        if: ${{ inputs.use_cobalt == true }}
+        uses: actions/checkout@v4
+        with:
+          repository: imputnet/cobalt
+          ref: a636575b09de1fc55d9b8cd98cac88f5f2f16b42
+          path: cobalt-src
+          persist-credentials: false
+
+      - name: Install Cobalt dependencies
+        if: ${{ inputs.use_cobalt == true }}
+        working-directory: cobalt-src
+        run: pnpm install --frozen-lockfile
+
+      - name: Start temporary Cobalt API
+        if: ${{ inputs.use_cobalt == true }}
+        working-directory: cobalt-src
+        env:
+          API_URL: http://127.0.0.1:9000/
+          API_PORT: "9000"
+          API_LISTEN_ADDRESS: 127.0.0.1
+          CORS_WILDCARD: "1"
+        run: |
+          set -euo pipefail
+          pnpm --filter @imput/cobalt-api start > "$RUNNER_TEMP/cobalt-api.log" 2>&1 &
+          for attempt in $(seq 1 45); do
+            if curl --silent --show-error --fail http://127.0.0.1:9000/ -o "$RUNNER_TEMP/cobalt-health.json"; then
+              echo "Temporary Cobalt API is ready."
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Cobalt did not start; safe diagnostics follow:"
+          tail -n 60 "$RUNNER_TEMP/cobalt-api.log"
+          exit 1
+
+      - name: Probe the song sources (structure only)
+        env:
+          PROBE_COBALT_URL: ${{ inputs.use_cobalt == true && 'http://127.0.0.1:9000/' || '' }}
+        run: python -m agent.source.song_probe
