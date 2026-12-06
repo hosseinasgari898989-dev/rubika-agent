@@ -8,6 +8,7 @@ import tempfile
 import types
 import unittest
 from unittest import mock
+from urllib.parse import urlparse
 
 from agent.source import song_finder as sf
 
@@ -100,7 +101,7 @@ class FakeSession:
 
     def get(self, url, params=None, timeout=None, **kw):
         self.calls.append(url)
-        if "api.deezer.com" in url:
+        if urlparse(url).hostname == "api.deezer.com":
             if self.exc:
                 raise RuntimeError("down")
             return Resp(self.status, {"data": self.deezer})
