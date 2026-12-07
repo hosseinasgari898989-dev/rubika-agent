@@ -1,7 +1,7 @@
 {
   "candidate_pool_count": 75,
   "candidate_pool_size": 75,
-  "completed_at": "2026-12-07T15:04:01+00:00",
+  "completed_at": "2026-12-07T15:36:11+00:00",
   "discovered_candidate_count": 96,
   "duplicate_count": 0,
   "duplicate_within_report_count": 0,
@@ -33,25 +33,34 @@
     "smyxae": 6
   },
   "filter_rejected_count": 21,
-  "inserted_count": 0,
+  "inserted_count": 2,
   "invalid_count": 0,
   "mode": "metadata_only_no_download_no_publish",
   "queue_counts": {
     "failed": 12,
     "processing": 0,
-    "queued": 0,
+    "queued": 2,
     "sent": 173,
     "sent_today": 2,
     "skipped": 50,
     "uncertain": 0,
     "usage_day": "2026-12-07"
   },
-  "queue_status": "no_new_candidates",
-  "received_count": 0,
-  "report_generated_at": "2026-12-07T15:03:51.416292+00:00",
+  "queue_status": "enqueued",
+  "received_count": 2,
+  "report_generated_at": "2026-12-07T15:35:59.027551+00:00",
   "schema_version": 1,
-  "selected_external_ids": [],
-  "selected_source_distribution": {},
-  "selected_urls": [],
-  "skipped_existing_count": 75
+  "selected_external_ids": [
+    "7716578450198269204",
+    "7716579732929727765"
+  ],
+  "selected_source_distribution": {
+    "pr0to7": 1,
+    "rickkzn_": 1
+  },
+  "selected_urls": [
+    "https://www.tiktok.com/@rickkzn_/video/7716578450198269204",
+    "https://www.tiktok.com/@pr0to7/video/7716579732929727765"
+  ],
+  "skipped_existing_count": 73
 }
