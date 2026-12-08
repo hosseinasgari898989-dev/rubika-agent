@@ -15,7 +15,7 @@ SECRET = "SECRET_RUBIKA_TOKEN_123"
 ENV = {"AGENT_API_BASE_URL": "https://w.example", "AGENT_API_TOKEN": "a" * 40, "RUBIKA_TOKEN": SECRET}
 ITEM_LINK = {"id": 7, "kind": "link", "url": "https://www.instagram.com/reel/AAA/", "chat_id": "g1", "reply_mid": "55"}
 ITEM_FILE = {"id": 8, "kind": "file", "file_id": "F1", "file_name": "clip.mp4", "file_size": 1000, "chat_id": "g1", "reply_mid": "56"}
-HEADER = "𝔓𝔒𝔓𝔜 𝔓𝔏𝔄𝔜𝔗ℑ𝔐𝔈 ✦ 🎧 آهنگ\n✫───୨୧───✫\n"
+HEADER = "𝔓𝔒𝔓𝔜 𝔓𝔏𝔄𝔜𝔗ℑ𝔐𝔈 ✦ 🎧 آهنگ" + chr(10) + "✫───୨୧───✫" + chr(10)
 FOOTER = "♡ 〇 ⎙ ➣  ˡⁱᵏᵉ ᶜᵒᵐᵐᵉⁿᵗ ˢᵃᵛᵉ ˢʰᵃʳᵉ"
 WARNING = "⚠️ نسخهٔ کامل پیدا نشد؛ این فقط پیش‌نمایش ۳۰ ثانیه‌ای است."
 
@@ -270,30 +270,18 @@ class CaptionTests(unittest.TestCase):
     base = {"title": "Song T", "artist": "Artist A", "link": "https://sc.example/a/t", "full": True}
 
     def test_exact_full_with_link(self):
-        expected = HEADER + "🎵 Song T
-🎤 Artist A
-🔗 https://sc.example/a/t
-" + FOOTER
+        expected = HEADER + "🎵 Song T" + chr(10) + "🎤 Artist A" + chr(10) + "🔗 https://sc.example/a/t" + chr(10) + FOOTER
         self.assertEqual(sd.build_caption(self.base), expected)
 
     def test_without_link(self):
-        expected = HEADER + "🎵 Song T
-🎤 Artist A
-" + FOOTER
+        expected = HEADER + "🎵 Song T" + chr(10) + "🎤 Artist A" + chr(10) + FOOTER
         self.assertEqual(sd.build_caption(dict(self.base, link="")), expected)
         self.assertEqual(sd.build_caption({k: v for k, v in self.base.items() if k != "link"}), expected)
 
     def test_preview_warning_before_link(self):
-        expected = HEADER + "🎵 Song T
-🎤 Artist A
-" + WARNING + "
-🔗 https://sc.example/a/t
-" + FOOTER
+        expected = HEADER + "🎵 Song T" + chr(10) + "🎤 Artist A" + chr(10) + WARNING + chr(10) + "🔗 https://sc.example/a/t" + chr(10) + FOOTER
         self.assertEqual(sd.build_caption(dict(self.base, full=False)), expected)
-        expected = HEADER + "🎵 Song T
-🎤 Artist A
-" + WARNING + "
-" + FOOTER
+        expected = HEADER + "🎵 Song T" + chr(10) + "🎤 Artist A" + chr(10) + WARNING + chr(10) + FOOTER
         self.assertEqual(sd.build_caption(dict(self.base, full=False, link="")), expected)
 
     def test_limits_and_cleanup(self):
@@ -301,8 +289,8 @@ class CaptionTests(unittest.TestCase):
         self.assertLessEqual(len(cap), 1000)
         self.assertNotIn("🔗", cap)
         self.assertIn(WARNING, cap)
-        cap = sd.build_caption(dict(self.base, title="Line1\nLine2" + chr(0) + " \u2028x"))
-        self.assertIn("🎵 Line1 Line2 x\n", cap)
+        cap = sd.build_caption(dict(self.base, title="Line1" + chr(10) + "Line2" + chr(0) + " " + chr(0x2028) + "x"))
+        self.assertIn("🎵 Line1 Line2 x" + chr(10), cap)
 
 
 class SongKeyTests(unittest.TestCase):
