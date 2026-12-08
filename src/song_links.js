@@ -11,7 +11,7 @@ export function parseSongRequest(text) {
   if (rest.startsWith("/")) return null; // "///" is not a song request
   let r;
   try { r = parseDownloadRequest("/ " + rest); } catch { return null; }
-  if (!r || !r.request) return null;
+  if (!r || !r.request) return { request: true, mode: "link", ok: false, reason: "invalid_link", key: null, platform: null, canonical: null, needsResolve: false };
   return {
     request: true,
     mode: "link",

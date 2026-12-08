@@ -145,7 +145,7 @@ ok(r.json.ok === true && r.json.updated === true && row(m).status === "sending",
 ok((await api("/api/song/mark", { id: m, status: "sending" })).json.updated === false, "sending is idempotent");
 ok((await api("/api/song/mark", { id: m, status: "failed", error: "not_recognized" })).json.updated === false && row(m).status === "sending", "failed only from running");
 // validation
-for (const [label, body] of [["no file_id", {}], ["long file_id", { file_id: "x".repeat(301) }], ["long caption", { file_id: "F", caption: "c".repeat(1001) }], ["bad song_key", { file_id: "F", song_key: "song:UPPER" }], ["short song_key", { file_id: "F", song_key: "song:abc" }], ["non-string file_id", { file_id: 5 }]) {
+for (const [label, body] of [["no file_id", {}], ["long file_id", { file_id: "x".repeat(301) }], ["long caption", { file_id: "F", caption: "c".repeat(1001) }], ["bad song_key", { file_id: "F", song_key: "song:UPPER" }], ["short song_key", { file_id: "F", song_key: "song:abc" }], ["non-string file_id", { file_id: 5 }]]) {
   ok((await api("/api/song/mark", { id: m, status: "done", ...body })).status === 400, "done validation: " + label);
 }
 ok(row(m).status === "sending", "failed validation changes nothing");
