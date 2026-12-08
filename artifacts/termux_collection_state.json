@@ -1,7 +1,7 @@
 {
   "candidate_pool_count": 76,
   "candidate_pool_size": 76,
-  "completed_at": "2026-12-08T12:03:34+00:00",
+  "completed_at": "2026-12-08T12:33:56+00:00",
   "discovered_candidate_count": 96,
   "duplicate_count": 0,
   "duplicate_within_report_count": 0,
@@ -33,25 +33,31 @@
     "smyxae": 6
   },
   "filter_rejected_count": 20,
-  "inserted_count": 0,
+  "inserted_count": 1,
   "invalid_count": 0,
   "mode": "metadata_only_no_download_no_publish",
   "queue_counts": {
     "failed": 12,
     "processing": 0,
-    "queued": 0,
+    "queued": 1,
     "sent": 177,
     "sent_today": 1,
     "skipped": 50,
     "uncertain": 0,
     "usage_day": "2026-12-08"
   },
-  "queue_status": "no_new_candidates",
-  "received_count": 0,
-  "report_generated_at": "2026-12-08T12:03:22.874964+00:00",
+  "queue_status": "enqueued",
+  "received_count": 1,
+  "report_generated_at": "2026-12-08T12:33:47.674677+00:00",
   "schema_version": 1,
-  "selected_external_ids": [],
-  "selected_source_distribution": {},
-  "selected_urls": [],
-  "skipped_existing_count": 76
+  "selected_external_ids": [
+    "7716905483075898637"
+  ],
+  "selected_source_distribution": {
+    "saylex.aep": 1
+  },
+  "selected_urls": [
+    "https://www.tiktok.com/@saylex.aep/video/7716905483075898637"
+  ],
+  "skipped_existing_count": 75
 }
