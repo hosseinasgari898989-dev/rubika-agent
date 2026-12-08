@@ -301,10 +301,8 @@ class CaptionTests(unittest.TestCase):
         self.assertLessEqual(len(cap), 1000)
         self.assertNotIn("🔗", cap)
         self.assertIn(WARNING, cap)
-        cap = sd.build_caption(dict(self.base, title="Line1
-Line2   x"))
-        self.assertIn("🎵 Line1 Line2 x
-", cap)
+        cap = sd.build_caption(dict(self.base, title="Line1\nLine2" + chr(0) + " \u2028x"))
+        self.assertIn("🎵 Line1 Line2 x\n", cap)
 
 
 class SongKeyTests(unittest.TestCase):
