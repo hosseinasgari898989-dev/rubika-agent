@@ -1,0 +1,130 @@
+import { ctEq, editStatus, ensureSongTables, rb, settleStaleSongJobs, toFa, UNCERTAIN_TEXT, FAIL_TEXT } from "./song_intake.js";
+
+const STAGES = ["acquire", "cut", "recognize", "identified", "search", "download", "tag", "ready"];
+const THROTTLE_MS = 1500;
+const CLAIM_MAX_AGE = 30 * 60000;
+const SEARCH_NAMES = new Map([["soundcloud", "SoundCloud"], ["youtube", "YouTube"], ["deezer_preview", "Deezer"]]);
+const FAIL_TEXTS = new Map([
+  ["not_recognized", "❌ آهنگی تشخیص داده نشد؛ لینک یا ویدیوی دیگری امتحان کن."],
+  ["song_not_found", "❌ آهنگ شناسایی شد ولی فایل آن پیدا نشد."],
+  ["file_too_large", "❌ فایل این آهنگ بیش از حد بزرگ است."],
+]);
+
+const json = (obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: { "content-type": "application/json; charset=utf-8" } });
+
+function label(s) {
+  const d = s && typeof s.detail === "string" ? s.detail : "";
+  switch (s && s.stage) {
+    case "acquire": return "دریافت صدا";
+    case "cut": return "جداسازی صدا";
+    case "recognize": {
+      const m = /^(\d{1,2})\/(\d{1,2})$/.exec(d);
+      return m ? `تشخیص آهنگ (تلاش ${toFa(m[1])} از ${toFa(m[2])})` : "تشخیص آهنگ";
+    }
+    case "identified": return d ? "آهنگ شناسایی شد: " + d : "آهنگ شناسایی شد";
+    case "search": return SEARCH_NAMES.has(d) ? "جستجوی فایل در " + SEARCH_NAMES.get(d) : "جستجوی فایل آهنگ";
+    case "download": return "دریافت فایل آهنگ";
+    default: return "آماده‌سازی و ارسال";
+  }
+}
+
+export function renderProgress(steps) {
+  const lines = [];
+  for (const s of Array.isArray(steps) ? steps : []) {
+    const l = label(s);
+    if (lines[lines.length - 1] !== l) lines.push(l);
+  }
+  return ["🎵 جستجوی آهنگ", ...lines.map((l, i) => (i === lines.length - 1 ? "⏳ " : "✅ ") + l)].join("\n");
+}
+
+async function claimNext(env, now) {
+  await settleStaleSongJobs(env, now);
+  const r = await env.DB.prepare("UPDATE song_jobs SET status='running', claimed_at=?, tries=tries+1 WHERE id=(SELECT id FROM song_jobs WHERE status='queued' AND created_at>? ORDER BY id LIMIT 1) AND status='queued' RETURNING id, kind, url, needs_resolve, file_id, file_name, file_size, chat_id, reply_mid").bind(now, now - CLAIM_MAX_AGE).first();
+  const item = r ? { id: r.id, kind: r.kind, url: r.url, needs_resolve: !!r.needs_resolve, file_id: r.file_id, file_name: r.file_name, file_size: r.file_size, chat_id: r.chat_id, reply_mid: r.reply_mid } : null;
+  return json({ ok: true, item });
+}
+
+async function progress(env, b, now) {
+  if (!Number.isInteger(b.id) || b.id < 1) return json({ ok: false, error: "bad_id" }, 400);
+  if (!STAGES.includes(b.stage)) return json({ ok: false, error: "bad_stage" }, 400);
+  const detail = (typeof b.detail === "string" ? b.detail : "").replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, "").slice(0, 80);
+  const job = await env.DB.prepare("SELECT chat_id, status_mid, status, steps, progress_at FROM song_jobs WHERE id=?").bind(b.id).first();
+  if (!job) return json({ ok: false, error: "not_found" }, 404);
+  if (job.status !== "running") return json({ ok: true, updated: false });
+  let steps = [];
+  try { const p = JSON.parse(job.steps || "[]"); if (Array.isArray(p)) steps = p; } catch { /* start fresh */ }
+  const last = steps[steps.length - 1];
+  if (last && last.stage === b.stage) steps[steps.length - 1] = { stage: b.stage, detail };
+  else steps.push({ stage: b.stage, detail });
+  steps = steps.slice(-12);
+  const edit = b.stage === "identified" || now - (job.progress_at || 0) >= THROTTLE_MS;
+  const r = edit
+    ? await env.DB.prepare("UPDATE song_jobs SET steps=?, progress_at=? WHERE id=? AND status='running'").bind(JSON.stringify(steps), now, b.id).run()
+    : await env.DB.prepare("UPDATE song_jobs SET steps=? WHERE id=? AND status='running'").bind(JSON.stringify(steps), b.id).run();
+  if (r.meta.changes !== 1) return json({ ok: true, updated: false });
+  if (edit) await editStatus(env, job.chat_id, job.status_mid, renderProgress(steps));
+  return json({ ok: true, updated: true });
+}
+
+async function mark(env, b, now) {
+  if (!Number.isInteger(b.id) || b.id < 1) return json({ ok: false, error: "bad_id" }, 400);
+  const db = env.DB;
+  const id = b.id;
+  if (b.status === "sending") {
+    const r = await db.prepare("UPDATE song_jobs SET status='sending', progress_at=? WHERE id=? AND status='running'").bind(now, id).run();
+    return json({ ok: true, updated: r.meta.changes === 1 });
+  }
+  if (b.status === "done") {
+    const fid = b.file_id;
+    if (typeof fid !== "string" || !fid || fid.length > 300) return json({ ok: false, error: "bad_file_id" }, 400);
+    if (b.caption != null && (typeof b.caption !== "string" || b.caption.length > 1000)) return json({ ok: false, error: "bad_caption" }, 400);
+    if (b.song_key != null && !(typeof b.song_key === "string" && /^song:[a-z0-9]{6,40}$/.test(b.song_key))) return json({ ok: false, error: "bad_song_key" }, 400);
+    const caption = b.caption ?? null;
+    const j = await db.prepare("UPDATE song_jobs SET status='done', out_file_id=?, caption=?, done_at=? WHERE id=? AND status='sending' RETURNING key, chat_id, status_mid").bind(fid, caption, now, id).first();
+    if (!j) return json({ ok: true, updated: false });
+    if (b.no_cache !== true) {
+      const keys = [j.key, ...(b.song_key ? [b.song_key] : [])];
+      for (const k of keys) await db.prepare("INSERT OR REPLACE INTO song_cache(key,file_id,caption,created_at) VALUES(?,?,?,?)").bind(k, fid, caption, now).run();
+    }
+    if (j.status_mid) await rb(env, "deleteMessage", { chat_id: j.chat_id, message_id: String(j.status_mid) });
+    return json({ ok: true, updated: true });
+  }
+  if (b.status === "failed") {
+    const code = typeof b.error === "string" && /^[a-z_]{1,40}$/.test(b.error) ? b.error : "download_failed";
+    const j = await db.prepare("UPDATE song_jobs SET status='failed', error=?, done_at=? WHERE id=? AND status='running' RETURNING chat_id, status_mid, sender").bind(code, now, id).first();
+    if (!j) return json({ ok: true, updated: false });
+    await db.prepare("UPDATE song_members SET last_at=0 WHERE user_guid=?").bind(j.sender).run();
+    await editStatus(env, j.chat_id, j.status_mid, FAIL_TEXTS.has(code) ? FAIL_TEXTS.get(code) : FAIL_TEXT);
+    return json({ ok: true, updated: true });
+  }
+  if (b.status === "uncertain") {
+    const j = await db.prepare("UPDATE song_jobs SET status='uncertain', done_at=? WHERE id=? AND status='sending' RETURNING chat_id, status_mid").bind(now, id).first();
+    if (!j) return json({ ok: true, updated: false });
+    await editStatus(env, j.chat_id, j.status_mid, UNCERTAIN_TEXT);
+    return json({ ok: true, updated: true });
+  }
+  return json({ ok: false, error: "bad_status" }, 400);
+}
+
+export async function handleSongApi(request, env) {
+  const path = new URL(request.url).pathname;
+  if (!path.startsWith("/api/song/")) return null;
+  const tok = env && env.AGENT_API_TOKEN;
+  const m = /^Bearer (.+)$/.exec(request.headers.get("authorization") || "");
+  if (request.method !== "POST" || typeof tok !== "string" || tok.length < 32 || !m || !ctEq(m[1], tok)) {
+    return json({ ok: false, error: "unauthorized" }, 401);
+  }
+  try {
+    if (!env.DB) return json({ ok: false, error: "server_error" }, 500);
+    await ensureSongTables(env);
+    const raw = await request.json().catch(() => null);
+    const body = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+    const now = Date.now();
+    if (path === "/api/song/next") return await claimNext(env, now);
+    if (path === "/api/song/progress") return await progress(env, body, now);
+    if (path === "/api/song/mark") return await mark(env, body, now);
+    return json({ ok: false, error: "not_found" }, 404);
+  } catch {
+    return json({ ok: false, error: "server_error" }, 500);
+  }
+}

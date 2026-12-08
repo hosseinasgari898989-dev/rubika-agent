@@ -5,6 +5,7 @@ import { normalize, isPrivateChat, hookSecret, safeEqual } from "./owner_panel.j
 import { handleArtGroup, memberByGuid, membersText } from "./art_group.js";
 import { sendIdCard, sendIdList } from "./art_ids.js";
 import { handleDlGroup, parseDlOwnerCommand, runDlOwnerCommand } from "./dl_intake.js";
+import { handleSongGroup, parseSongOwnerCommand, runSongOwnerCommand } from "./song_intake.js";
 import { MAX_QUOTA, clampQuota, durationLabel, extractFile, isImageFile, memberLabel, parseOwnerCommand } from "./art_logic.js";
 
 const RUBIKA_API = "https://botapi.rubika.ir/v3";
@@ -348,7 +349,7 @@ export async function handleArtEvent(env, ctx, request) {
   try { body = await request.clone().json(); } catch { return false; }
   const ev = normalize(body);
   if (!ev || ev.botAuthored) return false;
-  if (!isPrivateChat(ev)) return (await handleDlGroup(env, ctx, ev)) || handleArtGroup(env, ctx, ev);
+  if (!isPrivateChat(ev)) return (await handleSongGroup(env, ctx, ev, extractFile(body))) || (await handleDlGroup(env, ctx, ev)) || handleArtGroup(env, ctx, ev);
   const file = ev.kind === "text" ? extractFile(body) : null;
   await ensureTables(env);
   await ensureBotCommands(env);
@@ -358,6 +359,11 @@ export async function handleArtEvent(env, ctx, request) {
     const dlCmd = ev.kind === "text" ? parseDlOwnerCommand(ev.text) : null;
     if (dlCmd) {
       if (await firstSeen(env, "dlcmd|" + ev.chat + "|" + ev.mid)) ctx.waitUntil(runDlOwnerCommand(env, dlCmd).then((out) => say(env, ev.chat, out)).catch(() => {}));
+      return true;
+    }
+    const songCmd = ev.kind === "text" ? parseSongOwnerCommand(ev.text) : null;
+    if (songCmd) {
+      if (await firstSeen(env, "songcmd|" + ev.chat + "|" + ev.mid)) ctx.waitUntil(runSongOwnerCommand(env, songCmd).then((out) => say(env, ev.chat, out)).catch(() => {}));
       return true;
     }
     const isArt = (ev.kind === "click" && /^art_/.test(ev.button || "")) || (ev.kind === "text" && parseOwnerCommand(ev.text));

@@ -5,6 +5,7 @@ import { handleArtEvent } from "./art_intake.js";
 import { handleArtApi } from "./art_api.js";
 import { handleDlApi } from "./dl_api.js";
 import { handleBackupApi } from "./backup_api.js";
+import { handleSongApi } from "./song_api.js";
 import { runD1Guard } from "./d1_guard.js";
 
 export default {
@@ -18,6 +19,10 @@ export default {
       if (pathname.startsWith("/api/backup/")) {
         const backupResponse = await handleBackupApi(request, env);
         if (backupResponse) return backupResponse;
+      }
+      if (pathname.startsWith("/api/song/")) {
+        const songResponse = await handleSongApi(request, env);
+        if (songResponse) return songResponse;
       }
       if (pathname.startsWith("/api/art/")) {
         const apiResponse = await handleArtApi(request, env);

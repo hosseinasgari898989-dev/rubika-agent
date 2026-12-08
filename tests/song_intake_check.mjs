@@ -1,0 +1,289 @@
+import { DatabaseSync } from "node:sqlite";
+import { handleSongGroup, ensureSongTables, parseSongOwnerCommand, runSongOwnerCommand, dispatchSongWorkflow, resetSongTablesForTests } from "../src/song_intake.js";
+import { parseSongRequest } from "../src/song_links.js";
+
+let n = 0, bad = 0;
+const ok = (c, m) => { n++; if (!c) { bad++; console.log("FAIL:", m); } };
+
+function makeDB(){ const db=new DatabaseSync(":memory:"); db.exec("CREATE TABLE panel_state (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT); CREATE TABLE panel_events (event_key TEXT PRIMARY KEY, created_at TEXT DEFAULT (datetime('now'))); CREATE TABLE panel_owner (id INTEGER PRIMARY KEY, chat_id TEXT);"); const prepare=(sql)=>{ let bound=[]; const st={ bind(...a){bound=a;return st;}, async first(){return db.prepare(sql).get(...bound) ?? null;}, async all(){return {results: db.prepare(sql).all(...bound).map(r=>({...r}))};}, async run(){const r=db.prepare(sql).run(...bound);return {meta:{changes:Number(r.changes)}};} }; return st; }; return {db, prepare, batch: async (stmts)=>{ for (const s of stmts) await s.run(); return []; }}; }
+
+const GROUP = "g0HOrsP0541eac40b98b1ac48a542eac";
+const IG1 = "https://www.instagram.com/reel/AAA111/";
+const IG2 = "https://www.instagram.com/reel/BBB222/";
+const IG3 = "https://www.instagram.com/reel/CCC333/";
+const IG4 = "https://www.instagram.com/reel/DDD444/";
+
+let calls, pending, gh, h, env, midSeq;
+const realFetch = globalThis.fetch;
+
+function setup(extra = {}, { enabled = true } = {}) {
+  resetSongTablesForTests();
+  h = makeDB();
+  h.db.prepare("INSERT INTO panel_state VALUES('owner_user_guid','u_owner',datetime('now'))").run();
+  if (enabled) h.db.prepare("INSERT INTO panel_state VALUES('song_enabled','true',datetime('now'))").run();
+  h.db.prepare("INSERT INTO panel_owner VALUES(1,'pv_owner')").run();
+  env = { DB: { prepare: h.prepare, batch: h.batch }, RUBIKA_TOKEN: "TESTTOKEN", GITHUB_DISPATCH_TOKEN: "GHTOKEN", ...extra };
+  calls = []; pending = []; midSeq = 1000; gh = { status: 204 };
+  globalThis.fetch = async (url, init) => {
+    const body = init && init.body ? JSON.parse(init.body) : null;
+    if (String(url).startsWith("https://botapi.rubika.ir/v3/TESTTOKEN/")) {
+      const method = String(url).split("/").pop();
+      const c = { kind: "rb", method, body };
+      calls.push(c);
+      const fail = method === "sendFile" && body && body.file_id === "STALE";
+      return new Response(JSON.stringify({ status: fail ? "INVALID" : "OK", data: { message_id: "s" + (++midSeq) } }), { status: 200 });
+    }
+    if (new URL(String(url)).hostname === "api.github.com") {
+      calls.push({ kind: "gh", url: String(url), init, body });
+      return new Response(null, { status: gh.status });
+    }
+    throw new Error("unexpected fetch " + url);
+  };
+}
+const ctx = () => ({ waitUntil: (p) => pending.push(p) });
+const flush = async () => { while (pending.length) await Promise.all(pending.splice(0)); };
+const rbc = (m) => calls.filter((c) => c.kind === "rb" && c.method === m);
+const ghc = () => calls.filter((c) => c.kind === "gh");
+let mid = 100;
+const ev = (o = {}) => ({ kind: "text", chat: GROUP, mid: String(++mid), text: "//", sender: "u1", replyTo: null, hasFile: false, types: [], botAuthored: false, ...o });
+async function send(e, file = null, cx = ctx()) { const r = await handleSongGroup(env, cx, e, file); await flush(); return r; }
+const rows = (sql, ...a) => h.db.prepare(sql).all(...a);
+const jobs = () => rows("SELECT * FROM song_jobs ORDER BY id");
+
+// ---- gates: everything below must return false and touch nothing
+setup();
+await ensureSongTables(env);
+for (const [label, e2, ev2] of [
+  ["intake off", { ...env, RUBIKA_SONG_INTAKE: "off" }, ev({ text: "// " + IG1 })],
+  ["no DB", { ...env, DB: null }, ev({ text: "// " + IG1 })],
+  ["no token", { ...env, RUBIKA_TOKEN: "" }, ev({ text: "// " + IG1 })],
+  ["wrong group", env, ev({ text: "// " + IG1, chat: "g0OTHER" })],
+  ["no sender", env, ev({ text: "// " + IG1, sender: "" })],
+  ["no mid", env, ev({ text: "// " + IG1, mid: "" })],
+  ["not text kind", env, { ...ev({ text: "// " + IG1 }), kind: "member_join" }],
+  ["bot authored", env, ev({ text: "// " + IG1, botAuthored: true })],
+]) {
+  const r = await handleSongGroup(e2, ctx(), ev2, null); await flush();
+  ok(r === false, label + " -> false");
+}
+ok(calls.length === 0 && jobs().length === 0, "gated events caused no calls and no jobs");
+// custom group id
+setup({ RUBIKA_ART_GROUP_ID: "gCUSTOM" });
+ok((await send(ev({ text: "// " + IG1 }))) === false, "default group ignored when custom group set");
+ok((await send(ev({ text: "// " + IG1, chat: "gCUSTOM" }))) === true, "custom group accepted");
+
+// ---- non-song events return false
+setup();
+for (const t of ["hello", "/ " + IG1, "///", "", "/آهنگ روشن"]) ok((await send(ev({ text: t }))) === false, "non-song/non-owner text false: " + JSON.stringify(t));
+ok(calls.length === 0, "non-song events produce no calls");
+
+// ---- parse helpers
+ok(JSON.stringify(parseSongOwnerCommand("/آهنگ روشن")) === '{"action":"on"}', "cmd on fa");
+ok(parseSongOwnerCommand("/آهنگ خاموش").action === "off", "cmd off fa");
+ok(parseSongOwnerCommand("/آهنگ وضعیت").action === "status", "cmd status fa");
+ok(parseSongOwnerCommand("/song ON").action === "on" && parseSongOwnerCommand("/song off").action === "off" && parseSongOwnerCommand("/song status").action === "status", "cmd latin");
+ok(parseSongOwnerCommand("/آهنگ") === null && parseSongOwnerCommand("آهنگ روشن") === null && parseSongOwnerCommand("//") === null && parseSongOwnerCommand(null) === null, "cmd rejects others");
+
+// ---- disabled gate + throttled notice
+setup({}, { enabled: false });
+ok((await send(ev({ text: "// " + IG1 }))) === true, "disabled: still consumed");
+ok(rbc("sendMessage").length === 1 && rbc("sendMessage")[0].body.text.includes("غیرفعال"), "disabled notice sent once");
+ok((await send(ev({ text: "// " + IG2, sender: "u2" }))) === true && rbc("sendMessage").length === 1, "disabled notice throttled");
+ok(jobs().length === 0 && ghc().length === 0, "disabled: no job, no dispatch");
+
+// ---- owner commands
+ok((await send(ev({ text: "/آهنگ روشن", sender: "u1" }))) === false, "non-owner command not consumed");
+ok(rows("SELECT * FROM panel_state WHERE key='song_enabled'").length === 0, "non-owner could not enable");
+ok((await send(ev({ text: "/آهنگ روشن", sender: "u_owner" }))) === true, "owner command consumed");
+ok(rows("SELECT value FROM panel_state WHERE key='song_enabled'")[0].value === "true", "owner enabled");
+let t = rbc("sendMessage").pop().body.text;
+ok(t.includes("روشن") && t.includes("۴۰") && t.includes("/آهنگ"), "status text: enabled, cap, commands");
+await send(ev({ text: "/song off", sender: "u_owner" }));
+ok(rows("SELECT value FROM panel_state WHERE key='song_enabled'")[0].value === "false", "owner disabled");
+ok(rbc("sendMessage").pop().body.text.includes("خاموش"), "status says off");
+const dupEv = ev({ text: "/آهنگ وضعیت", sender: "u_owner" });
+await send(dupEv); const before = rbc("sendMessage").length; await send(dupEv);
+ok(rbc("sendMessage").length === before, "owner command deduped");
+await send(ev({ text: "/song on", sender: "u_owner" }));
+t = await runSongOwnerCommand(env, { action: "status" });
+ok(t.includes("روشن") && t.includes("۰ از ۴۰"), "runSongOwnerCommand status direct");
+
+// ---- bot_off / publishing_paused
+setup();
+h.db.prepare("INSERT INTO panel_state VALUES('bot_off','true',datetime('now'))").run();
+await send(ev({ text: "// " + IG1 }));
+ok(rbc("sendMessage").length === 1 && rbc("sendMessage")[0].body.text.includes("⛔") && jobs().length === 0, "bot_off refuses");
+setup();
+h.db.prepare("INSERT INTO panel_state VALUES('publishing_paused','true',datetime('now'))").run();
+await send(ev({ text: "// " + IG1 }));
+ok(rbc("sendMessage")[0].body.text.includes("⛔") && jobs().length === 0 && ghc().length === 0, "publishing_paused refuses");
+
+// ---- request errors
+setup();
+await send(ev({ text: "// " + IG1 + " " + IG2 }));
+ok(rbc("sendMessage").length === 1 && jobs().length === 0, "two links -> one reply, no job");
+await send(ev({ text: "// https://www.instagram.com/stories/x/123456/", sender: "u3" }));
+ok(rbc("sendMessage").length === 2 && rbc("sendMessage")[1].body.text.includes("استوری"), "stories text");
+await send(ev({ text: "// https://example.com/a", sender: "u4" }));
+ok(rbc("sendMessage")[2].body.text.includes("اینستاگرام و تیک‌تاک"), "unsupported platform text");
+ok(rows("SELECT * FROM song_members").length === 0, "request errors never charge the member");
+
+// ---- files remembered (and ignored when too big), event stays visible to others
+setup();
+let r = await send(ev({ mid: "500", text: "", hasFile: true }), { id: "F1", name: "a.mp3", size: 1000 });
+ok(r === false, "file message not consumed");
+ok(rows("SELECT * FROM song_msgs WHERE chat_id=? AND message_id='500'", GROUP).length === 1, "file remembered");
+await send(ev({ mid: "501", text: "", hasFile: true }), { id: "F2", name: "big.mp4", size: 60 * 1024 * 1024 });
+ok(rows("SELECT * FROM song_msgs WHERE message_id='501'").length === 0, "oversized file not remembered");
+await send(ev({ mid: "502", text: "", hasFile: true }), { id: "F3", name: "n.ogg", size: null });
+ok(rows("SELECT * FROM song_msgs WHERE message_id='502'").length === 1, "unknown size remembered");
+ok(calls.length === 0, "remembering a file sends nothing");
+
+// ---- reply case found
+const E = ev({ mid: "600", text: "//", replyTo: "500", sender: "u1" });
+ok((await send(E)) === true, "reply // consumed");
+let J = jobs();
+ok(J.length === 1 && J[0].kind === "file" && J[0].key === "f:F1" && J[0].file_id === "F1" && J[0].file_name === "a.mp3" && J[0].file_size === 1000, "job from replied file");
+ok(J[0].reply_mid === "600" && J[0].chat_id === GROUP && J[0].sender === "u1" && J[0].status === "queued", "job addressing");
+const sm = rbc("sendMessage");
+ok(sm.length === 1 && sm[0].body.text === "🎵 جستجوی آهنگ…" && sm[0].body.reply_to_message_id === "600" && sm[0].body.chat_id === GROUP, "status message replies to the member");
+ok(J[0].status_mid === "s1001", "status_mid stored");
+ok(ghc().length === 1 && ghc()[0].url.endsWith("/actions/workflows/song-download.yml/dispatches") && ghc()[0].body.ref === "main", "workflow dispatched once");
+ok(ghc()[0].init.headers.Authorization === "Bearer GHTOKEN" && ghc()[0].init.headers["User-Agent"] === "rubika-agent-worker", "dispatch headers");
+
+// ---- reply not found -> hint, not charged
+setup();
+await send(ev({ text: "//", replyTo: "99999", sender: "u1" }));
+ok(rbc("sendMessage").length === 1 && rbc("sendMessage")[0].body.text.includes("پیام اصلی پیدا نشد") && jobs().length === 0, "reply target missing");
+ok(rows("SELECT * FROM song_members").length === 0, "not-found does not charge");
+await send(ev({ text: "//", sender: "u9" }));
+ok(rbc("sendMessage")[1].body.text.includes("برای پیدا کردن آهنگ"), "usage hint");
+
+// ---- own file with caption "//"
+setup();
+await send(ev({ mid: "700", text: "//", hasFile: true, sender: "u1" }), { id: "F7", name: "v.mp4", size: 2000 });
+J = jobs();
+ok(J.length === 1 && J[0].key === "f:F7" && J[0].reply_mid === "700", "own-file job");
+ok(rows("SELECT * FROM song_msgs WHERE message_id='700'").length === 1, "own file also remembered");
+await send(ev({ text: "//", hasFile: true, sender: "u5" }), { id: "F8", name: "huge.mp4", size: 70 * 1024 * 1024 });
+ok(jobs().length === 1 && rbc("sendMessage").pop().body.text.includes("بزرگ"), "own oversized file refused");
+
+// ---- link case
+setup();
+await send(ev({ text: "// " + IG1, sender: "u1" }));
+const parsed = parseSongRequest("// " + IG1);
+J = jobs();
+ok(J.length === 1 && J[0].kind === "link" && J[0].url === parsed.canonical && J[0].key === parsed.key && J[0].file_id === null, "link job");
+
+// ---- dedupe
+setup();
+const same = ev({ text: "// " + IG1 });
+ok((await send(same)) === true && (await send(same)) === true, "dedupe still consumes");
+ok(jobs().length === 1 && ghc().length === 1 && rbc("sendMessage").length === 1, "dedupe: one job, one dispatch, one status");
+
+// ---- per-member limit
+setup();
+await send(ev({ text: "// " + IG1, sender: "u1" }));
+await send(ev({ text: "// " + IG2, sender: "u1" }));
+ok(jobs().length === 1, "second request within 10 minutes refused");
+ok(rbc("sendMessage").pop().body.text.includes("۱۰ دقیقه"), "wait notice text");
+await send(ev({ text: "// " + IG2, sender: "u1" }));
+ok(rbc("sendMessage").filter((c) => c.body.text.includes("۱۰ دقیقه")).length === 1, "wait notice throttled");
+h.db.prepare("UPDATE song_members SET last_at = last_at - 700000 WHERE user_guid='u1'").run();
+await send(ev({ text: "// " + IG2, sender: "u1" }));
+ok(jobs().length === 2, "allowed again after 10 minutes");
+// owner exempt
+setup();
+await send(ev({ text: "// " + IG1, sender: "u_owner" }));
+await send(ev({ text: "// " + IG2, sender: "u_owner" }));
+ok(jobs().length === 2 && rows("SELECT * FROM song_members").length === 0, "owner exempt from member limit");
+
+// ---- refund on later refusal (duplicate active job)
+setup();
+await send(ev({ text: "// " + IG1, sender: "u1" }));
+await send(ev({ text: "// " + IG1, sender: "u2" }));
+ok(jobs().length === 1 && rbc("sendMessage").pop().body.text.includes("همین درخواست"), "duplicate active job refused");
+ok(rows("SELECT last_at FROM song_members WHERE user_guid='u2'")[0].last_at === 0, "duplicate refusal refunds the member");
+await send(ev({ text: "// " + IG2, sender: "u2" }));
+ok(jobs().length === 2, "refunded member can request again");
+
+// ---- max 3 active
+setup();
+await send(ev({ text: "// " + IG1, sender: "a1" }));
+await send(ev({ text: "// " + IG2, sender: "a2" }));
+await send(ev({ text: "// " + IG3, sender: "a3" }));
+await send(ev({ text: "// " + IG4, sender: "a4" }));
+ok(jobs().length === 3 && rbc("sendMessage").pop().body.text.includes("چند درخواست"), "4th active job refused");
+ok(rows("SELECT last_at FROM song_members WHERE user_guid='a4'")[0].last_at === 0, "busy refusal refunds");
+h.db.prepare("UPDATE song_jobs SET status='done' WHERE id=1").run();
+await send(ev({ text: "// " + IG4, sender: "a4" }));
+ok(jobs().length === 4, "slot freed -> accepted");
+
+// ---- daily cap (env, with bounds)
+setup({ RUBIKA_SONG_DAILY_CAP: "2" });
+await ensureSongTables(env);
+const now = Date.now();
+for (const k of ["old1", "old2"]) h.db.prepare("INSERT INTO song_jobs(key,kind,chat_id,reply_mid,sender,status,created_at) VALUES(?,?,?,?,?,?,?)").run(k, "link", GROUP, "1", "x", "done", now - 1000);
+await send(ev({ text: "// " + IG1, sender: "u1" }));
+ok(jobs().length === 2 && rbc("sendMessage").pop().body.text.includes("سقف"), "daily cap refuses");
+ok(rows("SELECT last_at FROM song_members WHERE user_guid='u1'")[0].last_at === 0, "cap refusal refunds");
+setup({ RUBIKA_SONG_DAILY_CAP: "abc" });
+t = await runSongOwnerCommand(env, { action: "status" });
+ok(t.includes("از ۴۰"), "invalid cap -> default 40");
+setup({ RUBIKA_SONG_DAILY_CAP: "500" });
+ok((await runSongOwnerCommand(env, { action: "status" })).includes("از ۴۰"), "out-of-range cap -> default 40");
+setup({ RUBIKA_SONG_DAILY_CAP: "200" });
+ok((await runSongOwnerCommand(env, { action: "status" })).includes("از ۲۰۰"), "cap 200 accepted");
+
+// ---- cache hit
+setup();
+const key1 = parseSongRequest("// " + IG1).key;
+await ensureSongTables(env);
+h.db.prepare("INSERT INTO song_cache VALUES(?,?,?,?)").run(key1, "CACHED_FILE", "CAPTION TEXT", Date.now());
+await send(ev({ mid: "800", text: "// " + IG1, sender: "u1" }));
+let sf = rbc("sendFile");
+ok(sf.length === 1 && sf[0].body.file_id === "CACHED_FILE" && sf[0].body.text === "CAPTION TEXT" && sf[0].body.reply_to_message_id === "800" && sf[0].body.chat_id === GROUP, "cache hit sends file with caption as reply");
+ok(jobs().length === 0 && ghc().length === 0 && rbc("sendMessage").length === 0, "cache hit: no job, no dispatch, no status");
+// stale cached file_id
+h.db.prepare("UPDATE song_cache SET file_id='STALE'").run();
+h.db.prepare("UPDATE song_members SET last_at=0").run();
+calls.length = 0;
+await send(ev({ text: "// " + IG1, sender: "u1" }));
+ok(rows("SELECT * FROM song_cache").length === 0, "stale cache row deleted");
+ok(jobs().length === 1 && ghc().length === 1, "stale cache falls through to a new job");
+
+// ---- dispatch failure path
+setup();
+gh.status = 500;
+await send(ev({ mid: "900", text: "// " + IG1, sender: "u1" }));
+J = jobs();
+ok(ghc().length === 2, "dispatch retried once on 5xx");
+ok(J.length === 1 && J[0].status === "failed" && J[0].error === "dispatch_failed", "job marked failed");
+ok(rbc("editMessageText").length === 1 && rbc("editMessageText")[0].body.text.includes("❌") && rbc("editMessageText")[0].body.message_id === "s1001", "status edited to failure");
+ok(rows("SELECT last_at FROM song_members WHERE user_guid='u1'")[0].last_at === 0, "dispatch failure refunds");
+let own = rbc("sendMessage").filter((c) => c.body.chat_id === "pv_owner");
+ok(own.length === 1 && own[0].body.text.includes("http_500") && !JSON.stringify(calls.filter((c) => c.kind === "rb")).includes("GHTOKEN"), "owner notified once, no secrets");
+await send(ev({ text: "// " + IG2, sender: "u2" }));
+ok(rbc("sendMessage").filter((c) => c.body.chat_id === "pv_owner").length === 1, "owner notified at most once per hour");
+// 4xx is not retried; missing token
+setup(); gh.status = 403;
+await send(ev({ text: "// " + IG1, sender: "u1" }));
+ok(ghc().length === 1 && jobs()[0].status === "failed", "403 not retried");
+setup({ GITHUB_DISPATCH_TOKEN: "" });
+ok((await dispatchSongWorkflow(env)).ok === false && ghc().length === 0, "no dispatch token -> fail closed");
+setup(); gh.status = 204;
+ok((await dispatchSongWorkflow(env)).ok === true, "dispatch ok on 204");
+globalThis.fetch = async () => { throw new Error("net"); };
+ok((await dispatchSongWorkflow(env)).error === "network", "network error reported");
+
+// ---- stale jobs do not block new ones
+setup();
+await ensureSongTables(env);
+const old = Date.now() - 45 * 60000;
+for (const [k, s] of [["s1", "queued"], ["s2", "sending"], ["s3", "running"]]) h.db.prepare("INSERT INTO song_jobs(key,kind,chat_id,reply_mid,sender,status,created_at,claimed_at,progress_at) VALUES(?,?,?,?,?,?,?,?,?)").run(k, "link", GROUP, "1", "z", s, old, old, old);
+await send(ev({ text: "// " + IG1, sender: "u1" }));
+ok(jobs().length === 4 && jobs().filter((j) => j.status === "queued").length === 1, "stale jobs settled, new job accepted");
+
+globalThis.fetch = realFetch;
+if (bad) { console.log(`${bad} of ${n} checks failed`); process.exit(1); }
+console.log(`all checks passed (${n})`);
