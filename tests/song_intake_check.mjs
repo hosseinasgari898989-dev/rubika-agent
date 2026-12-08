@@ -33,7 +33,7 @@ function setup(extra = {}, { enabled = true } = {}) {
       const fail = method === "sendFile" && body && body.file_id === "STALE";
       return new Response(JSON.stringify({ status: fail ? "INVALID" : "OK", data: { message_id: "s" + (++midSeq) } }), { status: 200 });
     }
-    if (String(url).includes("api.github.com")) {
+    if (new URL(String(url)).hostname === "api.github.com") {
       calls.push({ kind: "gh", url: String(url), init, body });
       return new Response(null, { status: gh.status });
     }
