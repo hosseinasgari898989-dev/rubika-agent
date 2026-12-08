@@ -1,0 +1,217 @@
+"""Song finder runner: claims queued jobs from the Worker and delivers the song to Rubika."""
+import hashlib
+import os
+import re
+import sys
+import tempfile
+import time
+
+from agent.source import song_finder
+from agent.source.art_publish import _api, _rubika, _upload, publishing_allowed
+
+MAX_FILE = 50 * 1024 * 1024
+MAX_JOBS = 3
+MAX_SECONDS = 900
+WARNING = "⚠️ نسخهٔ کامل پیدا نشد؛ این فقط پیش‌نمایش ۳۰ ثانیه‌ای است."
+AUDIO_EXTS = (".mp3", ".m4a", ".aac", ".ogg", ".opus", ".wav", ".flac")
+
+
+class _TooLarge(Exception):
+    pass
+
+
+def _clean(value, limit):
+    text = re.sub(r"[\x00-\x1f\x7f\u2028\u2029]+", " ", str(value or ""))
+    return re.sub(r"\s+", " ", text).strip()[:limit]
+
+
+def build_caption(result):
+    title = _clean(result.get("title"), 200) or "—"
+    artist = _clean(result.get("artist"), 150) or "—"
+    link = _clean(result.get("link"), 1000)
+    if len(link) > 400:
+        link = ""
+    lines = ["𝔓𝔒𝔓𝔜 𝔓𝔏𝔄𝔜𝔗ℑ𝔐𝔈 ✦ 🎧 آهنگ", "✫───୨୧───✫", "🎵 " + title, "🎤 " + artist]
+    if not result.get("full"):
+        lines.append(WARNING)
+    if link:
+        lines.append("🔗 " + link)
+    lines.append("♡ 〇 ⎙ ➣  ˡⁱᵏᵉ ᶜᵒᵐᵐᵉⁿᵗ ˢᵃᵛᵉ ˢʰᵃʳᵉ")
+    return "\n".join(lines)[:1000]
+
+
+def song_key(result):
+    norm = lambda s: "".join(ch for ch in str(s or "").lower() if ch.isalnum())
+    artist, title = norm(result.get("artist")), norm(result.get("title"))
+    if not artist and not title:
+        return None  # nothing stable to key on: never share a cache row
+    return "song:" + hashlib.sha1((artist + "|" + title).encode("utf-8")).hexdigest()[:24]
+
+
+def _fetch_file(url, dest, limit=MAX_FILE):
+    import requests
+
+    with requests.get(url, stream=True, timeout=(10, 60)) as r:
+        r.raise_for_status()
+        if not str(r.url).startswith("https://"):
+            raise ValueError("insecure_redirect")
+        if int(r.headers.get("Content-Length") or 0) > limit:
+            raise _TooLarge()
+        size = 0
+        with open(dest, "wb") as f:
+            for chunk in r.iter_content(chunk_size=262144):
+                size += len(chunk)
+                if size > limit:
+                    raise _TooLarge()
+                f.write(chunk)
+
+
+def _make_progress(env, job_id):
+    def progress(stage, detail=""):
+        try:
+            _api(env, "/api/song/progress", {"id": job_id, "stage": stage, "detail": str(detail or "")[:80]})
+        except Exception:
+            pass
+
+    return progress
+
+
+def _file_source(env, item, workdir):
+    size = item.get("file_size")
+    if isinstance(size, int) and size > MAX_FILE:
+        raise _TooLarge()
+    data = _rubika(env["RUBIKA_TOKEN"], "getFile", {"file_id": item.get("file_id")})
+    url = str((data or {}).get("download_url") or "")
+    if not url.startswith("https://"):
+        raise ValueError("bad_download_url")
+    ext = os.path.splitext(str(item.get("file_name") or ""))[1]
+    if not re.fullmatch(r"\.[A-Za-z0-9]{1,5}", ext):
+        ext = ""
+    path = os.path.join(workdir, "input" + ext)
+    _fetch_file(url, path)
+    return {"kind": "file", "path": path}
+
+
+def _upload_audio(env, body, filename):
+    last = None
+    for ftype in ("Music", "File"):
+        try:
+            data = _rubika(env["RUBIKA_TOKEN"], "requestSendFile", {"type": ftype})
+            return _upload(data["upload_url"], body, filename)
+        except Exception as exc:
+            last = exc
+    raise last
+
+
+def _upload_name(result):
+    ext = os.path.splitext(str(result.get("audio_path") or ""))[1].lower()
+    ext = ext if ext in AUDIO_EXTS else ".mp3"
+    base = re.sub(r"[^\w\- ]+", "", f"{result.get('artist') or ''} - {result.get('title') or ''}").strip()[:80].strip()
+    return (base if re.search(r"\w", base) else "song") + ext
+
+
+def _mark(env, payload):
+    return _api(env, "/api/song/mark", payload)
+
+
+def process(env, item):
+    job_id = item.get("id")
+    progress = _make_progress(env, job_id)
+    with tempfile.TemporaryDirectory(prefix="song_") as workdir:
+        try:
+            if item.get("kind") == "file":
+                source = _file_source(env, item, workdir)
+            else:
+                source = {"kind": "link", "url": item.get("url")}
+        except _TooLarge:
+            _mark(env, {"id": job_id, "status": "failed", "error": "file_too_large"})
+            return "failed"
+        except Exception:
+            _mark(env, {"id": job_id, "status": "failed", "error": "download_failed"})
+            return "failed"
+
+        try:
+            result = song_finder.find_song(source, workdir, progress, env)
+        except Exception:
+            result = {"ok": False, "error": "download_failed"}
+        if not isinstance(result, dict) or not result.get("ok"):
+            err = result.get("error") if isinstance(result, dict) else None
+            code = err if isinstance(err, str) and re.fullmatch(r"[a-z_]{1,40}", err) else "download_failed"
+            _mark(env, {"id": job_id, "status": "failed", "error": code})
+            return "failed"
+
+        try:
+            with open(result["audio_path"], "rb") as fh:
+                body = fh.read()
+            if not body or len(body) > MAX_FILE:
+                raise _TooLarge()
+            caption = build_caption(result)
+            file_id = _upload_audio(env, body, _upload_name(result))
+        except _TooLarge:
+            _mark(env, {"id": job_id, "status": "failed", "error": "file_too_large"})
+            return "failed"
+        except Exception:
+            _mark(env, {"id": job_id, "status": "failed", "error": "download_failed"})
+            return "failed"
+
+        sending = _mark(env, {"id": job_id, "status": "sending"})
+        if not (isinstance(sending, dict) and sending.get("updated")):
+            return "job_no_longer_running"
+        try:
+            _rubika(env["RUBIKA_TOKEN"], "sendFile", {
+                "chat_id": item.get("chat_id"),
+                "file_id": file_id,
+                "text": caption,
+                "reply_to_message_id": item.get("reply_mid"),
+            })
+        except Exception:
+            try:
+                _mark(env, {"id": job_id, "status": "uncertain"})
+            except Exception:
+                pass
+            return "uncertain"
+        done = {"id": job_id, "status": "done", "file_id": file_id, "caption": caption, "no_cache": not result.get("full")}
+        key = song_key(result)
+        if key:
+            done["song_key"] = key
+        try:
+            _mark(env, done)
+        except Exception:
+            return "sent_mark_failed"
+        return "done"
+
+
+def run(env):
+    for name in ("AGENT_API_BASE_URL", "AGENT_API_TOKEN", "RUBIKA_TOKEN"):
+        if not env.get(name):
+            print("song_missing_" + name.lower())
+            return 1
+    try:
+        allowed = publishing_allowed(env)
+    except Exception:
+        allowed = False
+    if not allowed:
+        print("song_paused_or_unknown")
+        return 0
+    started = time.monotonic()
+    handled = 0
+    while handled < MAX_JOBS and time.monotonic() - started < MAX_SECONDS:
+        try:
+            item = (_api(env, "/api/song/next", {}) or {}).get("item")
+        except Exception:
+            print("song_api_error")
+            return 1
+        if not item:
+            print("song_queue_empty")
+            return 0
+        handled += 1
+        try:
+            status = process(env, item)
+        except Exception:
+            status = "error"
+        print("song_job", item.get("id"), status)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(run(dict(os.environ)))
