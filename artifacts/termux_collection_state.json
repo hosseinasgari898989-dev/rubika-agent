@@ -1,11 +1,11 @@
 {
-  "candidate_pool_count": 76,
-  "candidate_pool_size": 76,
-  "completed_at": "2026-12-08T17:03:56+00:00",
+  "candidate_pool_count": 77,
+  "candidate_pool_size": 77,
+  "completed_at": "2026-12-08T17:36:30+00:00",
   "discovered_candidate_count": 96,
   "duplicate_count": 0,
   "duplicate_within_report_count": 0,
-  "filter_eligible_count": 76,
+  "filter_eligible_count": 77,
   "filter_input_by_source": {
     "bendus.editz": 8,
     "fluxx841": 8,
@@ -21,37 +21,42 @@
     "smyxae": 8
   },
   "filter_rejected_by_reason": {
-    "required_keyword_missing": 20
+    "required_keyword_missing": 19
   },
   "filter_rejected_by_source": {
     "fluxx841": 1,
-    "kylev.vfx": 1,
     "pr0to7": 2,
     "rickkzn_": 4,
     "saylex.aep": 1,
     "sexter.aep": 5,
     "smyxae": 6
   },
-  "filter_rejected_count": 20,
-  "inserted_count": 0,
+  "filter_rejected_count": 19,
+  "inserted_count": 1,
   "invalid_count": 0,
   "mode": "metadata_only_no_download_no_publish",
   "queue_counts": {
     "failed": 12,
     "processing": 0,
-    "queued": 0,
+    "queued": 1,
     "sent": 178,
     "sent_today": 2,
     "skipped": 50,
     "uncertain": 0,
     "usage_day": "2026-12-08"
   },
-  "queue_status": "no_new_candidates",
-  "received_count": 0,
-  "report_generated_at": "2026-12-08T17:03:48.672336+00:00",
+  "queue_status": "enqueued",
+  "received_count": 1,
+  "report_generated_at": "2026-12-08T17:36:20.591585+00:00",
   "schema_version": 1,
-  "selected_external_ids": [],
-  "selected_source_distribution": {},
-  "selected_urls": [],
+  "selected_external_ids": [
+    "7716981421579046165"
+  ],
+  "selected_source_distribution": {
+    "menezxl9": 1
+  },
+  "selected_urls": [
+    "https://www.tiktok.com/@menezxl9/video/7716981421579046165"
+  ],
   "skipped_existing_count": 76
 }
