@@ -25,6 +25,26 @@ def _clean(value, limit):
     return re.sub(r"\s+", " ", text).strip()[:limit]
 
 
+NAME_NOTE = "ℹ️ فایل آهنگ پیدا نشد؛ فقط نام آهنگ شناسایی شد."
+
+
+def _name_only_caption(name):
+    lines = ["𝔓𝔒𝔓𝔜 𝔓𝔏𝔄𝔜𝔗ℑ𝔐𝔈 ✦ 🎧 آهنگ", "✫───୨୧───✫", "🎵 " + (_clean(name, 250) or "—"), NAME_NOTE, "♡ 〇 ⎙ ➣  ˡⁱᵏᵉ ᶜᵒᵐᵐᵉⁿᵗ ˢᵃᵛᵉ ˢʰᵃʳᵉ"]
+    return chr(10).join(lines)[:1000]
+
+
+def _send_name(env, item, name):
+    try:
+        _rubika(env["RUBIKA_TOKEN"], "sendMessage", {
+            "chat_id": item.get("chat_id"),
+            "text": _name_only_caption(name),
+            "reply_to_message_id": item.get("reply_mid"),
+        })
+    except Exception:
+        pass
+
+
+
 def build_caption(result):
     title = _clean(result.get("title"), 200) or "—"
     artist = _clean(result.get("artist"), 150) or "—"
@@ -66,8 +86,10 @@ def _fetch_file(url, dest, limit=MAX_FILE):
                 f.write(chunk)
 
 
-def _make_progress(env, job_id):
+def _make_progress(env, job_id, seen=None):
     def progress(stage, detail=""):
+        if stage == "identified" and seen is not None:
+            seen["name"] = str(detail or "")
         try:
             _api(env, "/api/song/progress", {"id": job_id, "stage": stage, "detail": str(detail or "")[:80]})
         except Exception:
@@ -116,7 +138,8 @@ def _mark(env, payload):
 
 def process(env, item):
     job_id = item.get("id")
-    progress = _make_progress(env, job_id)
+    seen = {}
+    progress = _make_progress(env, job_id, seen)
     with tempfile.TemporaryDirectory(prefix="song_") as workdir:
         try:
             if item.get("kind") == "file":
@@ -137,7 +160,9 @@ def process(env, item):
         if not isinstance(result, dict) or not result.get("ok"):
             err = result.get("error") if isinstance(result, dict) else None
             code = err if isinstance(err, str) and re.fullmatch(r"[a-z_]{1,40}", err) else "download_failed"
-            _mark(env, {"id": job_id, "status": "failed", "error": code})
+            marked = _mark(env, {"id": job_id, "status": "failed", "error": code})
+            if code == "song_not_found" and seen.get("name") and isinstance(marked, dict) and marked.get("updated"):
+                _send_name(env, item, seen["name"])
             return "failed"
 
         try:

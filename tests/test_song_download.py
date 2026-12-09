@@ -257,6 +257,35 @@ class RunTests(unittest.TestCase):
         self.assertEqual(h.run(), 1)
         self.assertEqual(h.out.strip(), "song_api_error")
 
+    def test_not_found_sends_name_only(self):
+        h = Harness(items=[ITEM_LINK])
+        original = h.rubika
+
+        def rubika(token, method, payload):
+            if method == "sendMessage":
+                h.rubika_calls.append((method, dict(payload)))
+                return {"message_id": "m2"}
+            return original(token, method, payload)
+
+        def finder(source, workdir, progress, env, *a, **k):
+            progress("identified", "Artist A - Song T")
+            return {"ok": False, "error": "song_not_found"}
+
+        h.rubika, h.find_song = rubika, finder
+        self.assertEqual(h.run(), 0)
+        self.assertEqual([m["status"] for m in h.marks()], ["failed"])
+        sent = [c for c in h.rubika_calls if c[0] == "sendMessage"]
+        self.assertEqual(len(sent), 1)
+        self.assertEqual(sent[0][1]["chat_id"], "g1")
+        self.assertEqual(sent[0][1]["reply_to_message_id"], "55")
+        self.assertIn("🎵 Artist A - Song T", sent[0][1]["text"])
+        self.assertNotIn(SECRET, h.out)
+
+    def test_no_name_message_without_identification(self):
+        h = Harness(items=[ITEM_LINK], result={"ok": False, "error": "song_not_found"})
+        h.run()
+        self.assertEqual([c for c in h.rubika_calls if c[0] == "sendMessage"], [])
+
     def test_no_secrets_printed(self):
         for kwargs in ({}, {"send_fail": True}, {"upload_fail": True}, {"progress_fail": True}, {"rubika_fail": {"Music", "File"}}):
             h = Harness(items=[ITEM_LINK], **kwargs)
