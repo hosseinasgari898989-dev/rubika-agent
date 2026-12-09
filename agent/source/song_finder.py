@@ -337,6 +337,13 @@ def _strip_brackets(text):
     return "".join(out)
 
 
+def _secs(e):
+    try:
+        return int(float(e.get("duration")))
+    except (TypeError, ValueError, AttributeError):
+        return 0
+
+
 def _why(e, c_title, c_artist, want=None):
     if not isinstance(e, dict):
         return "bad_entry"
@@ -373,6 +380,7 @@ def _search_source(name, prefix, extra, query, c_title, c_artist, workdir, runne
         print("song_diag %s ranked_%d" % (name, len(ranked)), file=sys.stderr, flush=True)
         if not ranked:
             for e in (entries or [])[:5]:
+                print("song_diag %s dur_%d" % (name, _secs(e)), file=sys.stderr, flush=True)
                 print("song_diag %s why_%s" % (name, _why(e, c_title, c_artist, want)), file=sys.stderr, flush=True)
     for n, (_, url, dur) in enumerate(ranked):
         if not announced:
