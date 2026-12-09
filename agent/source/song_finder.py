@@ -201,8 +201,8 @@ def _recognize(media, workdir, runner, emit):
             emit("cut")
             cut_sent = True
         wav = os.path.join(workdir, "sf_seg%d.wav" % i)
-        cp = _run(runner, ["ffmpeg", "-y", "-v", "error", "-ss", str(start), "-t", "12",
-                           "-i", media, "-vn", "-ac", "1", "-ar", "44100", wav], 60)
+        cp = _run(runner, ["ffmpeg", "-nostdin", "-y", "-v", "error", "-ss", str(start), "-t", "12",
+                           "-i", media, "-vn", "-ac", "1", "-ar", "44100", wav], 30)
         if not _ok(cp) or not os.path.isfile(wav) or os.path.getsize(wav) < 4096:
             _rm(wav)
             continue
@@ -267,7 +267,9 @@ def _has_word(text, phrase):
 
 def _rank(entries, c_title, c_artist):
     banned = [w for w in BAD_WORDS if not _has_word(c_title.lower(), w)]
-    nt, na = _norm(c_title), _norm(c_artist)
+    base = re.sub(r"[(][^)]*[)]|[[][^]]*[]]", " ", c_title).strip() or c_title
+    nt, na = _norm(base), _norm(c_artist)
+    parts = [p for p in (_norm(x) for x in re.split(r"[,&]|[ ]feat[.]?[ ]|[ ]ft[.]?[ ]", c_artist, flags=re.I)) if len(p) >= 3]
     out = []
     for e in entries:
         if not isinstance(e, dict):
@@ -283,9 +285,14 @@ def _rank(entries, c_title, c_artist):
         if not 90 <= dur <= 900 or any(_has_word(title.lower(), w) for w in banned):
             continue
         nc = _norm(title)
-        sim = max(_ratio(nt, nc), _ratio(nt, nc.replace(na, "") if na else nc))
+        stripped = nc.replace(na, "") if na else nc
+        for p in parts:
+            stripped = stripped.replace(p, "")
+        sim = max(_ratio(nt, nc), _ratio(nt, stripped))
+        if len(nt) >= 6 and nt in nc:
+            sim = max(sim, 0.8)
         up = _norm(e.get("uploader") or e.get("channel") or "")
-        art = 1 if na and (na in nc or na in up) else 0
+        art = 1 if any(p and (p in nc or p in up) for p in [na] + parts) else 0
         score = 0.7 * sim + 0.3 * art
         if score >= 0.55:
             out.append((score, url, int(dur)))
@@ -312,7 +319,10 @@ def _search_source(name, prefix, extra, query, c_title, c_artist, workdir, runne
     entries = data.get("entries") if isinstance(data, dict) else None
     _diag(name, cp, entries, state)
     announced = False
-    for n, (_, url, dur) in enumerate(_rank(entries or [], c_title, c_artist)[:5]):
+    ranked = _rank(entries or [], c_title, c_artist)[:5]
+    if state.get("diag"):
+        print("song_diag %s ranked_%d" % (name, len(ranked)), file=sys.stderr, flush=True)
+    for n, (_, url, dur) in enumerate(ranked):
         if not announced:
             emit("download", name)
             announced = True
