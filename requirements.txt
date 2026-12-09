@@ -1,4 +1,4 @@
-rubka==8.1.7
+rubka==8.1.13
 Pillow>=10,<13
 requests>=2.31,<3
 fastapi>=0.115,<1
