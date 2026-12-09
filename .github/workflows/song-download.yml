@@ -38,6 +38,8 @@ jobs:
           fi
           ffmpeg -version | head -n 1
       - name: Install song tools
-        run: python -m pip install --disable-pip-version-check -c requirements-lock.txt requests yt-dlp shazamio
+        run: python -m pip install --disable-pip-version-check -c requirements-lock.txt requests "yt-dlp[default]" shazamio
+      - name: Check Node runtime
+        run: node --version
       - name: Find and send songs
         run: python -m agent.source.song_download

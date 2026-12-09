@@ -357,7 +357,7 @@ def _yt_search(cookies, query, title, artist, workdir, runner, emit, state):
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         f.write(cookies)
     try:
-        return _search_source("youtube", "ytsearch5:", ["--cookies", cpath], query, title,
+        return _search_source("youtube", "ytsearch5:", ["--cookies", cpath, "--js-runtimes", "node"], query, title,
                               artist, workdir, runner, emit, state)
     finally:
         _rm(cpath)
@@ -426,7 +426,7 @@ def _pipeline(kind, ref, workdir, emit, env, runner, session, keep):
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(cookies)
         try:
-            found = _search_source("youtube", "ytsearch5:", ["--cookies", cpath], query, title,
+            found = _search_source("youtube", "ytsearch5:", ["--cookies", cpath, "--js-runtimes", "node"], query, title,
                                    artist, workdir, runner, emit, state)
         finally:
             _rm(cpath)
