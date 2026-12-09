@@ -1,6 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { handleSongGroup, ensureSongTables, parseSongOwnerCommand, runSongOwnerCommand, dispatchSongWorkflow, resetSongTablesForTests } from "../src/song_intake.js";
 import { parseSongRequest } from "../src/song_links.js";
+import { ensureDlTables, resetDlTablesFlagForTests } from "../src/dl_intake.js";
 
 let n = 0, bad = 0;
 const ok = (c, m) => { n++; if (!c) { bad++; console.log("FAIL:", m); } };
@@ -283,6 +284,133 @@ const old = Date.now() - 45 * 60000;
 for (const [k, s] of [["s1", "queued"], ["s2", "sending"], ["s3", "running"]]) h.db.prepare("INSERT INTO song_jobs(key,kind,chat_id,reply_mid,sender,status,created_at,claimed_at,progress_at) VALUES(?,?,?,?,?,?,?,?,?)").run(k, "link", GROUP, "1", "z", s, old, old, old);
 await send(ev({ text: "// " + IG1, sender: "u1" }));
 ok(jobs().length === 4 && jobs().filter((j) => j.status === "queued").length === 1, "stale jobs settled, new job accepted");
+
+
+ // ---- song link with companion video
+const dlJobs = () => rows("SELECT * FROM dl_jobs ORDER BY id");
+const enableDownloaderForSongTest = async () => {
+  resetDlTablesFlagForTests();
+  await ensureDlTables(env);
+  h.db.prepare("INSERT OR REPLACE INTO panel_state(key,value,updated_at) VALUES('dl_enabled','true',datetime('now'))").run();
+};
+const noVideoMessage = () => !rbc("sendMessage").some((c) => String(c.body.text || "").includes("ویدیو"));
+
+// Instagram link: one song job and one downloader job share the same URL and message identity;
+// the song has already consumed the member cooldown, so the downloader must not charge again.
+setup();
+await enableDownloaderForSongTest();
+const linkedInstagram = ev({ mid: "song-video-ig", text: "// " + IG1, sender: "u1" });
+await send(linkedInstagram);
+let DJ = dlJobs();
+J = jobs();
+ok(J.length === 1 && DJ.length === 1, "Instagram song link creates one song job and one video job");
+ok(J[0].url === DJ[0].canonical && J[0].reply_mid === DJ[0].reply_mid && J[0].sender === DJ[0].sender, "song and video jobs share canonical URL, reply_mid and sender");
+ok(rows("SELECT * FROM dl_members WHERE user_guid='u1'").length === 0, "Instagram companion video does not touch dl_members counter");
+ok(ghc().length === 2 && ghc().some((c) => c.url.endsWith("/song-download.yml/dispatches")) && ghc().some((c) => c.url.endsWith("/media-download.yml/dispatches")), "song and downloader workflows both dispatched");
+
+// Downloader disabled: song still works; downloader contributes no job and no extra message.
+setup();
+await enableDownloaderForSongTest();
+h.db.prepare("UPDATE panel_state SET value='false' WHERE key='dl_enabled'").run();
+await send(ev({ text: "// " + IG1, sender: "u1" }));
+ok(jobs().length === 1 && dlJobs().length === 0 && ghc().length === 1, "dl_enabled=false keeps song but creates no video job");
+ok(rbc("sendMessage").length === 1 && rbc("sendMessage")[0].body.text === "🎵 جستجوی آهنگ…" && noVideoMessage(), "disabled downloader sends no extra message");
+
+// Global bot pause: song intake itself refuses, and no downloader message/job is added.
+setup();
+await enableDownloaderForSongTest();
+h.db.prepare("INSERT INTO panel_state(key,value,updated_at) VALUES('bot_off','true',datetime('now'))").run();
+await send(ev({ text: "// " + IG1, sender: "u1" }));
+ok(jobs().length === 0 && dlJobs().length === 0 && ghc().length === 0, "bot pause creates no song or video job");
+ok(rbc("sendMessage").length === 1 && rbc("sendMessage")[0].body.text.includes("ربات فعلاً متوقف") && noVideoMessage(), "bot pause produces no extra downloader message");
+
+// A refused song request must never enqueue a companion video: cooldown, cap, busy, and disabled.
+setup();
+await ensureSongTables(env);
+await enableDownloaderForSongTest();
+h.db.prepare("INSERT INTO song_members(user_guid,last_at) VALUES('u1',?)").run(Date.now());
+await send(ev({ text: "// " + IG1, sender: "u1" }));
+ok(jobs().length === 0 && dlJobs().length === 0 && ghc().length === 0, "song cooldown refusal creates no video job");
+
+setup({ RUBIKA_SONG_DAILY_CAP: "1" });
+await ensureSongTables(env);
+await enableDownloaderForSongTest();
+h.db.prepare("INSERT INTO song_jobs(key,kind,url,chat_id,reply_mid,sender,status,created_at) VALUES('cap-existing','link',?,?,?,'other','done',?)").run(IG1, GROUP, "old", Date.now());
+await send(ev({ text: "// " + IG2, sender: "u1" }));
+ok(jobs().length === 1 && dlJobs().length === 0 && ghc().length === 0, "song daily cap refusal creates no video job");
+
+setup();
+await ensureSongTables(env);
+await enableDownloaderForSongTest();
+for (let i = 0; i < 3; i++) h.db.prepare("INSERT INTO song_jobs(key,kind,chat_id,reply_mid,sender,status,created_at) VALUES(?,?,?,?,?,'queued',?)").run("busy-" + i, "link", GROUP, "old-" + i, "other-" + i, Date.now());
+await send(ev({ text: "// " + IG4, sender: "u1" }));
+ok(jobs().length === 3 && dlJobs().length === 0 && ghc().length === 0, "song busy refusal creates no video job");
+
+setup({}, { enabled: false });
+await enableDownloaderForSongTest();
+await send(ev({ text: "// " + IG1, sender: "u1" }));
+ok(jobs().length === 0 && dlJobs().length === 0 && ghc().length === 0, "disabled song intake creates no video job");
+
+// Reply-to voice and video file requests are file mode, never link mode.
+for (const [kind, messageId, fileId, fileName] of [
+  ["voice", "voice-source", "VOICE_FILE", "voice.ogg"],
+  ["video", "video-source", "VIDEO_FILE", "clip.mp4"],
+]) {
+  setup();
+  await enableDownloaderForSongTest();
+  await send(ev({ mid: messageId, text: "", hasFile: true, sender: "u1" }), { id: fileId, name: fileName, size: 1024 });
+  await send(ev({ text: "//", replyTo: messageId, sender: "u1" }));
+  ok(jobs().length === 1 && jobs()[0].kind === "file" && jobs()[0].file_id === fileId, kind + " reply creates the song file job");
+  ok(dlJobs().length === 0 && ghc().length === 1 && noVideoMessage(), kind + " reply creates no video job or downloader message");
+}
+
+// YouTube companion download uses only its own yt|<sender> 30-minute counter.
+const YT_LINK = "https://youtu.be/abcdefghijk";
+setup();
+await enableDownloaderForSongTest();
+const allowedYoutube = ev({ text: "// " + YT_LINK, sender: "yt-allowed" });
+await send(allowedYoutube);
+DJ = dlJobs();
+J = jobs();
+ok(J.length === 1 && DJ.length === 1 && J[0].url === DJ[0].canonical && DJ[0].key === "yt:abcdefghijk:480", "YouTube song link creates the matching quality-480 video job");
+ok(rows("SELECT last_at FROM dl_members WHERE user_guid='yt|yt-allowed'").length === 1, "allowed YouTube companion charges its separate counter");
+
+setup();
+await enableDownloaderForSongTest();
+const ytLastAt = Date.now();
+h.db.prepare("INSERT INTO dl_members(user_guid,last_at) VALUES('yt|yt-cooldown',?)").run(ytLastAt);
+await send(ev({ text: "// " + YT_LINK, sender: "yt-cooldown" }));
+ok(jobs().length === 1 && dlJobs().length === 0 && ghc().length === 1, "YouTube cooldown does not block the song or enqueue video");
+ok(rbc("sendMessage").length === 1 && rbc("sendMessage")[0].body.text === "🎵 جستجوی آهنگ…" && noVideoMessage(), "YouTube cooldown sends no extra downloader message");
+ok(rows("SELECT last_at FROM dl_members WHERE user_guid='yt|yt-cooldown'")[0].last_at === ytLastAt, "YouTube cooldown leaves its counter untouched");
+
+// A song cache hit also returns the cached video without creating a job or dispatch.
+setup();
+await ensureSongTables(env);
+await enableDownloaderForSongTest();
+const cachedSongKey = parseSongRequest("// " + IG1).key;
+h.db.prepare("INSERT INTO song_cache VALUES(?,?,?,?)").run(cachedSongKey, "CACHED_SONG", "SONG CAPTION", Date.now());
+h.db.prepare("INSERT INTO dl_cache(key,file_id,created_at) VALUES(?,?,?)").run("ig:AAA111", "CACHED_VIDEO", Date.now());
+const cachedEvent = ev({ mid: "song-video-cache", text: "// " + IG1, sender: "u1" });
+await send(cachedEvent);
+const cachedSends = rbc("sendFile");
+ok(cachedSends.length === 2 && cachedSends[0].body.file_id === "CACHED_SONG" && cachedSends[1].body.file_id === "CACHED_VIDEO", "song and cached video are both resent on song cache hit");
+ok(jobs().length === 0 && dlJobs().length === 0 && ghc().length === 0, "combined cache hits create no jobs or workflow dispatches");
+
+// A thrown downloader-side database error is isolated from the successful song request.
+setup();
+await enableDownloaderForSongTest();
+const originalPrepare = env.DB.prepare;
+env.DB = {
+  ...env.DB,
+  prepare(sql) {
+    if (sql === "SELECT file_id FROM dl_cache WHERE key = ?") throw new Error("simulated downloader failure");
+    return originalPrepare(sql);
+  },
+};
+await send(ev({ text: "// " + IG1, sender: "u1" }));
+ok(jobs().length === 1 && jobs()[0].status === "queued" && ghc().length === 1, "downloader throw does not break the song job or dispatch");
+ok(dlJobs().length === 0 && rbc("sendMessage").length === 1 && noVideoMessage(), "downloader throw creates no video job or extra message");
 
 globalThis.fetch = realFetch;
 if (bad) { console.log(`${bad} of ${n} checks failed`); process.exit(1); }

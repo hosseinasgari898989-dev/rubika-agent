@@ -1,4 +1,5 @@
 import { parseSongRequest } from "./song_links.js";
+import { sendVideoAlongsideSong } from "./dl_intake.js";
 
 const DEFAULT_GROUP = "g0HOrsP0541eac40b98b1ac48a542eac";
 const MAX_FILE = 50 * 1024 * 1024;
@@ -250,6 +251,13 @@ async function processSongRequest(env, ev, file, req) {
     try { await env.DB.prepare("UPDATE song_members SET last_at=0 WHERE user_guid=?").bind(ev.sender).run(); } catch { /* best effort */ }
   };
   const refuse = async (tag, text) => { await refund(); return notice(tag, text, true); };
+  // The video is a bonus for link requests only (never for voice/video replies); a failure here must never break the song.
+  const alsoVideo = async () => {
+    if (req.mode !== "link" || !req.ok || !req.canonical) return;
+    try {
+      await sendVideoAlongsideSong(env, ev, { platform: req.platform, key: req.key, canonical: req.canonical, needsResolve: Boolean(req.needsResolve) }, isOwner);
+    } catch { /* ignore */ }
+  };
 
   try {
     if (!isOwner) {
@@ -261,7 +269,7 @@ async function processSongRequest(env, ev, file, req) {
     const c = await env.DB.prepare("SELECT file_id, caption FROM song_cache WHERE key=?").bind(job.key).first();
     if (c) {
       const r = await rb(env, "sendFile", { chat_id: chat, file_id: c.file_id, ...(c.caption ? { text: c.caption } : {}), reply_to_message_id: ev.mid });
-      if (r.ok) return;
+      if (r.ok) { await alsoVideo(); return; }
       await env.DB.prepare("DELETE FROM song_cache WHERE key=?").bind(job.key).run(); // stale file_id
     }
 
@@ -290,6 +298,7 @@ async function processSongRequest(env, ev, file, req) {
         }
       }
     }
+    await alsoVideo();
   } catch (e) {
     await refund();
     throw e;

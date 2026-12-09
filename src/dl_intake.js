@@ -149,10 +149,10 @@ async function expireStale(env, now) {
   }
 }
 
-async function processRequest(env, ev, req, isOwner) {
+async function processRequest(env, ev, req, isOwner, opts = {}) {
   await ensureDlTables(env);
   const reply = (text) => rb(env, "sendMessage", { chat_id: ev.chat, text, reply_to_message_id: ev.mid });
-  const throttled = async (bucket, text) => { if (await firstSeen(env, bucket)) await reply(text); };
+  const throttled = async (bucket, text) => { if (opts.alongsideSong) return; if (await firstSeen(env, bucket)) await reply(text); };
   const now = Date.now();
   const minute = Math.floor(now / 60000);
   // Gates (fail-closed: a D1 error throws and nothing happens).
@@ -167,8 +167,9 @@ async function processRequest(env, ev, req, isOwner) {
   const jobKey = isYt ? req.key + ":" + (req.quality || 480) : req.key;
   const limitUser = isYt ? "yt|" + ev.sender : ev.sender;
   const limitMs = isYt ? YT_LIMIT_MS : LIMIT_MS;
+  const skipLimit = Boolean(opts.alongsideSong) && !isYt; // the song request already paid the member's cooldown; YouTube keeps its own 30-minute limit
   // Per-member limit: 1 download per 10 minutes, YouTube 1 per 30 minutes with its own counter (owner exempt). The UPSERT is atomic.
-  if (!isOwner) {
+  if (!isOwner && !skipLimit) {
     const got = await env.DB.prepare("INSERT INTO dl_members(user_guid, last_at) VALUES(?, ?) ON CONFLICT(user_guid) DO UPDATE SET last_at = excluded.last_at WHERE dl_members.last_at <= ? RETURNING last_at")
       .bind(limitUser, now, now - limitMs).first();
     if (!got) {
@@ -178,7 +179,7 @@ async function processRequest(env, ev, req, isOwner) {
       return;
     }
   }
-  const refund = async () => { if (!isOwner) await env.DB.prepare("UPDATE dl_members SET last_at = 0 WHERE user_guid = ?").bind(limitUser).run(); };
+  const refund = async () => { if (!isOwner && !skipLimit) await env.DB.prepare("UPDATE dl_members SET last_at = 0 WHERE user_guid = ?").bind(limitUser).run(); };
   // Cache: the video was already uploaded to Rubika once, so resending its file_id costs nothing.
   const hit = await env.DB.prepare("SELECT file_id FROM dl_cache WHERE key = ?").bind(jobKey).first();
   if (hit) {
@@ -196,7 +197,7 @@ async function processRequest(env, ev, req, isOwner) {
   const job = await env.DB.prepare("INSERT INTO dl_jobs (key, platform, canonical, needs_resolve, chat_id, reply_mid, sender, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'queued', ?) RETURNING id")
     .bind(jobKey, req.platform, req.canonical, req.needsResolve ? 1 : 0, ev.chat, ev.mid, ev.sender, now).first();
   if (!job) { await refund(); return; }
-  const status = await reply("⏳ در حال آماده‌سازی… (چند دقیقه طول می‌کشد)");
+  const status = await reply(opts.alongsideSong ? "🎬 ویدیو هم در حال آماده‌سازی است…" : "⏳ در حال آماده‌سازی… (چند دقیقه طول می‌کشد)");
   const statusMid = status.ok && status.data && status.data.data && typeof status.data.data.message_id === "string" ? status.data.data.message_id : "";
   if (statusMid) await env.DB.prepare("UPDATE dl_jobs SET status_mid = ? WHERE id = ?").bind(statusMid, job.id).run();
   const dispatched = await dispatchDlWorkflow(env);
@@ -208,6 +209,12 @@ async function processRequest(env, ev, req, isOwner) {
   if (ownerChat && (await firstSeen(env, "dldispfail|" + Math.floor(now / 3600000)))) {
     await rb(env, "sendMessage", { chat_id: ownerChat, text: "⚠️ دانلودر: اجرای workflow شروع نشد (" + dispatched.error + "). اگر media-download.yml هنوز ساخته نشده، طبیعی است." });
   }
+}
+
+// Used by the "//" song request: sends the video of the same link, silently (no refusal messages) when the downloader is off, limited, busy or capped.
+export async function sendVideoAlongsideSong(env, ev, req, isOwner) {
+  if (env.RUBIKA_DL_INTAKE === "off" || !env.DB || !env.RUBIKA_TOKEN) return;
+  await processRequest(env, ev, { ...req, ok: true, request: true }, Boolean(isOwner), { alongsideSong: true });
 }
 
 // Returns true when the event was consumed (a downloader request or an owner command); false lets art see it.
