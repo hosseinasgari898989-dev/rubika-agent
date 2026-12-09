@@ -1,7 +1,7 @@
 {
   "candidate_pool_count": 77,
   "candidate_pool_size": 77,
-  "completed_at": "2026-12-09T21:03:56+00:00",
+  "completed_at": "2026-12-09T21:34:17+00:00",
   "discovered_candidate_count": 96,
   "duplicate_count": 0,
   "duplicate_within_report_count": 0,
@@ -32,31 +32,25 @@
     "smyxae": 6
   },
   "filter_rejected_count": 19,
-  "inserted_count": 1,
+  "inserted_count": 0,
   "invalid_count": 0,
   "mode": "metadata_only_no_download_no_publish",
   "queue_counts": {
     "failed": 12,
     "processing": 0,
-    "queued": 1,
-    "sent": 183,
-    "sent_today": 2,
+    "queued": 0,
+    "sent": 184,
+    "sent_today": 3,
     "skipped": 50,
     "uncertain": 0,
     "usage_day": "2026-12-09"
   },
-  "queue_status": "enqueued",
-  "received_count": 1,
-  "report_generated_at": "2026-12-09T21:03:42.697680+00:00",
+  "queue_status": "no_new_candidates",
+  "received_count": 0,
+  "report_generated_at": "2026-12-09T21:34:04.122365+00:00",
   "schema_version": 1,
-  "selected_external_ids": [
-    "7717153329360473351"
-  ],
-  "selected_source_distribution": {
-    "meloaep_": 1
-  },
-  "selected_urls": [
-    "https://www.tiktok.com/@meloaep_/video/7717153329360473351"
-  ],
-  "skipped_existing_count": 76
+  "selected_external_ids": [],
+  "selected_source_distribution": {},
+  "selected_urls": [],
+  "skipped_existing_count": 77
 }
