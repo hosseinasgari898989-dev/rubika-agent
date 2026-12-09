@@ -285,6 +285,11 @@ class TestSearch(Base):
         self.assertEqual(sf._why(ent("Other", "u", 200, "https://x"), "T", "A"), "low_score")
         self.assertEqual(sf._why({"title": "T", "duration": 200}, "T", "A"), "no_url")
 
+    def test_secs(self):
+        self.assertEqual(sf._secs({"duration": 61.9}), 61)
+        self.assertEqual(sf._secs({"duration": None}), 0)
+        self.assertEqual(sf._secs("x"), 0)
+
     def test_strip_brackets(self):
         self.assertEqual(sf._strip_brackets("A (x) B [y] C"), "A  B  C")
 
