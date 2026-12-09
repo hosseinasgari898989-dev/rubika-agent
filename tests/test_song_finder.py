@@ -287,6 +287,13 @@ class TestSearch(Base):
         self.assertTrue(os.path.isfile(res["audio_path"]))
         self.assertIn("https://cdn.example/p.mp3", sess.calls)
 
+    def test_dirty_title_retries_with_simple_query(self):
+        shz = [{"title": "Song (Live Mix)", "artist": "A, B", "url": SHZ}]
+        r = FakeRunner(shazam=shz)
+        res = self.go(r, FakeSession([]))
+        self.assertEqual(res, {"ok": False, "error": "song_not_found"})
+        self.assertEqual(r.prefixes, ["scsearch10", "scsearch10"])
+
     def test_song_not_found(self):
         self.assertEqual(self.go(FakeRunner(shazam=[BL])), {"ok": False, "error": "song_not_found"})
         d = dz("Blinding Lights", "The Weeknd", preview="")
