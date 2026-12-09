@@ -298,7 +298,10 @@ const enableDownloaderForSongTest = async () => {
   await ensureDlTables(env);
   h.db.prepare("INSERT OR REPLACE INTO panel_state(key,value,updated_at) VALUES('dl_enabled','true',datetime('now'))").run();
 };
-const noVideoMessage = () => !rbc("sendMessage").some((c) => String(c.body.text || "").includes("ویدیو"));
+const noVideoMessage = () => !rbc("sendMessage").some((c) => {
+  const text = String(c.body.text || "");
+  return text.includes("ویدیو") && !text.startsWith("🎬 ویدیوی این لینک هم فرستاده شود؟");
+});
 
 // Instagram link asks first. A yes reply reuses that question as the song status and creates a silent companion video job.
 setup();

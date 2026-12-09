@@ -294,7 +294,7 @@ const jobs = (env) => env.DB.db.prepare("SELECT * FROM dl_jobs ORDER BY id").all
   assert.equal(rows[0].ask_mid, rubika("sendMessage")[0].responseMessageId);
   assert.equal(jobs(env).length, 0);
   assert.equal(texts().length, 1);
-  assert.equal(texts()[0], "🎞 کیفیت ویدیو را بنویس (فقط عدد): ۳۶۰ یا ۴۸۰ یا ۷۲۰\n⏱ تا ۳ دقیقه فرصت داری.");
+  assert.equal(texts()[0], "🎞 کیفیت ویدیو را بنویس (فقط عدد): ۳۶۰ یا ۴۸۰ یا ۷۲۰\nروی همین پیام ریپلای کن.\n⏱ تا ۳ دقیقه فرصت داری.");
   assert.equal(rubika("sendMessage")[0].body.reply_to_message_id, linkEvent.mid);
   assert.equal(github().length, 0);
 }
