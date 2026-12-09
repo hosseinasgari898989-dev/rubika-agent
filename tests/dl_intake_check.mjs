@@ -278,9 +278,16 @@ const jobs = (env) => env.DB.db.prepare("SELECT * FROM dl_jobs ORDER BY id").all
   assert.equal(Object.hasOwn(parseDownloadRequest("/ https://www.tiktok.com/@some.user/video/7301234567890123456"), "qualityDefault"), false);
 }
 
+async function freshWithDlTables(extraEnv = {}) {
+  const env = await fresh(extraEnv);
+  resetDlTablesFlagForTests();
+  await ensureDlTables(env);
+  return env;
+}
+
 // 25. An unqualified YouTube link asks in the group and stores one pending request.
 {
-  const env = await fresh(); await on(env);
+  const env = await freshWithDlTables(); await on(env);
   const linkEvent = ev("/ https://www.youtube.com/watch?v=abcdefghijk", "u0ASK");
   assert.equal(await send(env, linkEvent), true);
   const rows = env.DB.db.prepare("SELECT * FROM dl_pending").all();
@@ -301,7 +308,7 @@ const jobs = (env) => env.DB.db.prepare("SELECT * FROM dl_jobs ORDER BY id").all
 
 // 26. The same sender's plain-number answer consumes the pending request, deletes both messages and queues the chosen quality.
 {
-  const env = await fresh(); await on(env);
+  const env = await freshWithDlTables(); await on(env);
   const linkEvent = ev("/ https://www.youtube.com/watch?v=abcdefghijk", "u0ANSWER");
   await send(env, linkEvent);
   const askMid = env.DB.db.prepare("SELECT ask_mid FROM dl_pending WHERE sender='u0ANSWER'").get().ask_mid;
@@ -326,7 +333,7 @@ const jobs = (env) => env.DB.db.prepare("SELECT * FROM dl_jobs ORDER BY id").all
 
 // 27. Answers from another sender, answers after three minutes and numbers without a pending request are ignored.
 {
-  const env = await fresh(); await on(env);
+  const env = await freshWithDlTables(); await on(env);
   await send(env, ev("/ https://www.youtube.com/watch?v=abcdefghijk", "u0PENDING"));
   const askMid = env.DB.db.prepare("SELECT ask_mid FROM dl_pending WHERE sender='u0PENDING'").get().ask_mid;
   const otherReply = ev("720", "u0OTHER"); otherReply.replyTo = askMid;
@@ -336,13 +343,14 @@ const jobs = (env) => env.DB.db.prepare("SELECT * FROM dl_jobs ORDER BY id").all
   const wrongReply = ev("480", "u0PENDING"); wrongReply.replyTo = "some-other-message";
   assert.equal(await send(env, wrongReply), false);
   assert.equal(env.DB.db.prepare("SELECT COUNT(*) AS c FROM dl_pending").get().c, 1);
-  const noPending = await fresh();
+  const noPending = await freshWithDlTables();
   assert.equal(await send(noPending, ev("نه", "u0NONE")), false);
   assert.equal(jobs(noPending).length, 0);
+  assert.equal(noPending.DB.db.prepare("SELECT COUNT(*) AS c FROM dl_pending").get().c, 0);
   assert.equal(rubika("sendMessage").length, 0);
 }
 {
-  const env = await fresh(); await on(env);
+  const env = await freshWithDlTables(); await on(env);
   await send(env, ev("/ https://www.youtube.com/watch?v=abcdefghijk", "u0EXPIRED"));
   env.DB.db.prepare("UPDATE dl_pending SET created_at=? WHERE sender='u0EXPIRED'").run(Date.now() - 3 * 60 * 1000 - 1);
   const askMid = env.DB.db.prepare("SELECT ask_mid FROM dl_pending WHERE sender='u0EXPIRED'").get().ask_mid;
@@ -356,14 +364,14 @@ const jobs = (env) => env.DB.db.prepare("SELECT * FROM dl_jobs ORDER BY id").all
 
 // 28. Explicit YouTube quality and Instagram/TikTok links never ask a quality question.
 {
-  const env = await fresh(); await on(env);
+  const env = await freshWithDlTables(); await on(env);
   await send(env, ev("/ https://www.youtube.com/watch?v=abcdefghijk 720", "u0EXPLICIT"));
   assert.equal(jobs(env).length, 1);
   assert.equal(jobs(env)[0].key, "yt:abcdefghijk:720");
   assert.equal(env.DB.db.prepare("SELECT COUNT(*) AS c FROM dl_pending").get().c, 0);
   assert.equal(texts().some(t => t.startsWith("🎞")), false);
 
-  const other = await fresh(); await on(other);
+  const other = await freshWithDlTables(); await on(other);
   await send(other, ev(IG("ABCDE12345"), "u0IG"));
   await send(other, ev("/ https://www.tiktok.com/@some.user/video/7301234567890123456", "u0TT"));
   assert.equal(jobs(other).length, 2);
@@ -373,14 +381,14 @@ const jobs = (env) => env.DB.db.prepare("SELECT * FROM dl_jobs ORDER BY id").all
 
 // 29. Disabled, paused and YouTube cooldown cases show the normal refusal, never the quality question.
 {
-  const disabled = await fresh();
+  const disabled = await freshWithDlTables();
   await send(disabled, ev("/ https://www.youtube.com/watch?v=abcdefghijk", "u0OFF"));
   assert.equal(jobs(disabled).length, 0);
   assert.equal(disabled.DB.db.prepare("SELECT COUNT(*) AS c FROM dl_pending").get().c, 0);
   assert.match(texts().pop(), /دانلودر گروه فعلاً غیرفعال است/);
   assert.equal(texts().some(t => t.startsWith("🎞")), false);
 
-  const paused = await fresh(); await on(paused);
+  const paused = await freshWithDlTables(); await on(paused);
   paused.DB.db.prepare("INSERT INTO panel_state(key,value) VALUES('bot_off','true')").run();
   await send(paused, ev("/ https://www.youtube.com/watch?v=abcdefghijk", "u0PAUSED"));
   assert.equal(jobs(paused).length, 0);
@@ -388,7 +396,7 @@ const jobs = (env) => env.DB.db.prepare("SELECT * FROM dl_jobs ORDER BY id").all
   assert.match(texts().pop(), /ربات فعلاً متوقف است/);
   assert.equal(texts().some(t => t.startsWith("🎞")), false);
 
-  const cooldown = await fresh(); await on(cooldown);
+  const cooldown = await freshWithDlTables(); await on(cooldown);
   const lastAt = Date.now();
   cooldown.DB.db.prepare("INSERT INTO dl_members(user_guid,last_at) VALUES('yt|u0COOLDOWN',?)").run(lastAt);
   await send(cooldown, ev("/ https://www.youtube.com/watch?v=abcdefghijk", "u0COOLDOWN"));
@@ -401,7 +409,7 @@ const jobs = (env) => env.DB.db.prepare("SELECT * FROM dl_jobs ORDER BY id").all
 
 // A refusal after the answer edits the question message and does not send a second status.
 {
-  const env = await fresh(); await on(env);
+  const env = await freshWithDlTables(); await on(env);
   await send(env, ev("/ https://www.youtube.com/watch?v=abcdefghijk", "u0LATECOOLDOWN"));
   const askMid = env.DB.db.prepare("SELECT ask_mid FROM dl_pending WHERE sender='u0LATECOOLDOWN'").get().ask_mid;
   env.DB.db.prepare("INSERT INTO dl_members(user_guid,last_at) VALUES('yt|u0LATECOOLDOWN',?)").run(Date.now());
@@ -416,7 +424,7 @@ const jobs = (env) => env.DB.db.prepare("SELECT * FROM dl_jobs ORDER BY id").all
 
 // A downloader cache hit sends the cached file and deletes the reused question.
 {
-  const env = await fresh(); await on(env);
+  const env = await freshWithDlTables(); await on(env);
   env.DB.db.prepare("INSERT INTO dl_cache(key,file_id,created_at) VALUES('yt:abcdefghijk:480','cached-video',?)").run(Date.now());
   await send(env, ev("/ https://www.youtube.com/watch?v=abcdefghijk", "u0CACHED"));
   const askMid = env.DB.db.prepare("SELECT ask_mid FROM dl_pending WHERE sender='u0CACHED'").get().ask_mid;
@@ -430,7 +438,7 @@ const jobs = (env) => env.DB.db.prepare("SELECT * FROM dl_jobs ORDER BY id").all
 
 // Scheduled expiry edits old questions and retains fresh pending rows.
 {
-  const env = await fresh();
+  const env = await freshWithDlTables();
   await ensureDlTables(env);
   const now = Date.now();
   env.DB.db.prepare("INSERT INTO dl_pending(chat_id,sender,kind,key,platform,canonical,req_mid,ask_mid,created_at) VALUES(?,?,?,?,?,?,?,?,?)")
@@ -449,7 +457,7 @@ const jobs = (env) => env.DB.db.prepare("SELECT * FROM dl_jobs ORDER BY id").all
 
 // 30. A second unqualified YouTube link from the same member replaces the pending row.
 {
-  const env = await fresh(); await on(env);
+  const env = await freshWithDlTables(); await on(env);
   const first = ev("/ https://www.youtube.com/watch?v=abcdefghijk", "u0REPLACE");
   const second = ev("/ https://www.youtube.com/watch?v=lmnopqrstuv", "u0REPLACE");
   await send(env, first);

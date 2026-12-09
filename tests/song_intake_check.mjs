@@ -293,9 +293,12 @@ ok(jobs().length === 4 && jobs().filter((j) => j.status === "queued").length ===
 
  // ---- song link with companion video
 const dlJobs = () => rows("SELECT * FROM dl_jobs ORDER BY id");
-const enableDownloaderForSongTest = async () => {
+const prepareDownloaderTablesForSongTest = async () => {
   resetDlTablesFlagForTests();
   await ensureDlTables(env);
+};
+const enableDownloaderForSongTest = async () => {
+  await prepareDownloaderTablesForSongTest();
   h.db.prepare("INSERT OR REPLACE INTO panel_state(key,value,updated_at) VALUES('dl_enabled','true',datetime('now'))").run();
 };
 const noVideoMessage = () => !rbc("sendMessage").some((c) => {
@@ -351,7 +354,9 @@ h.db.prepare("UPDATE dl_pending SET created_at=? WHERE sender='u_asker'").run(Da
 const lateAnswer = ev({ text: "بله", sender: "u_asker", replyTo: interferenceAskMid });
 ok(await send(lateAnswer) === false && jobs().length === 0, "answer after three minutes is ignored");
 setup();
+await prepareDownloaderTablesForSongTest();
 ok(await send(ev({ text: "نه", sender: "u_no_pending" })) === false, "plain no without pending question is ignored");
+ok(dlJobs().length === 0 && rows("SELECT COUNT(*) AS c FROM dl_pending")[0].c === 0, "plain no without pending question creates no downloader rows");
 
 // Downloader disabled: song still works; downloader contributes no job and no extra message.
 setup();
