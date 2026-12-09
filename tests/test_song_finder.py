@@ -279,6 +279,15 @@ class TestSearch(Base):
         self.assertEqual(os.listdir(self.work), [os.path.basename(res["audio_path"])])
         self.assertNotIn(TOKEN, buf.getvalue())
 
+    def test_why_codes(self):
+        self.assertEqual(sf._why(ent("T", "u", 30, "https://x"), "T", "A"), "duration_out")
+        self.assertEqual(sf._why(ent("T remix", "u", 200, "https://x"), "T", "A"), "bad_word")
+        self.assertEqual(sf._why(ent("Other", "u", 200, "https://x"), "T", "A"), "low_score")
+        self.assertEqual(sf._why({"title": "T", "duration": 200}, "T", "A"), "no_url")
+
+    def test_strip_brackets(self):
+        self.assertEqual(sf._strip_brackets("A (x) B [y] C"), "A  B  C")
+
     def test_youtube_uses_node_runtime(self):
         r = FakeRunner(shazam=[BL], yt=[ent("The Weeknd - Blinding Lights", "The Weeknd - Topic", 200, "https://yt/ok")])
         self.go(r, FakeSession(BL_DZ), env={"YT_COOKIES": COOKIES})
