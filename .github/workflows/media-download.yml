@@ -20,6 +20,7 @@ jobs:
       AGENT_API_TOKEN: ${{ secrets.AGENT_API_TOKEN }}
       RUBIKA_TOKEN: ${{ secrets.RUBIKA_TOKEN }}
       DL_INSTAGRAM_COOKIES: ${{ secrets.DL_INSTAGRAM_COOKIES }}
+      YT_COOKIES: ${{ secrets.YT_COOKIES }}
       RUBIKA_DL_MAX_MB: ${{ vars.RUBIKA_DL_MAX_MB || '' }}
     steps:
       - name: Check out the automation code
@@ -53,7 +54,7 @@ jobs:
 
       - name: Install downloader
         # Unpinned on purpose: Instagram/TikTok extractors break every few weeks and need the newest yt-dlp.
-        run: python -m pip install -c requirements-lock.txt requests yt-dlp
+        run: python -m pip install -c requirements-lock.txt requests "yt-dlp[default]"
 
       - name: Download queued videos and photo posts
         run: python -m agent.source.media_download

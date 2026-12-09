@@ -18,11 +18,14 @@ from agent.source.art_publish import _api, _rubika, _upload, publishing_allowed
 ALLOWED_HOSTS = {
     "instagram.com", "www.instagram.com", "m.instagram.com", "instagr.am", "www.instagr.am",
     "tiktok.com", "www.tiktok.com", "m.tiktok.com", "vm.tiktok.com", "vt.tiktok.com",
+    "youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be", "www.youtu.be",
 }
 MAX_JOBS_PER_RUN = 3
 RUN_BUDGET_SECONDS = 600
 MAX_DURATION_SECONDS = 600
 VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{5,30}$")
+DEFAULT_FORMAT = "bv*[vcodec^=avc1]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b"
+YT_FORMAT = "bv*[height<=720][vcodec^=avc1]+ba[ext=m4a]/b[height<=720][ext=mp4]/bv*[height<=480]+ba/b[height<=480]"
 
 
 def max_bytes(env: dict) -> int:
@@ -41,6 +44,10 @@ def valid_url(url: str) -> bool:
 
 def is_instagram(url: str) -> bool:
     return (urlsplit(url).hostname or "").lower().endswith(("instagram.com", "instagr.am"))
+
+
+def is_youtube(url: str) -> bool:
+    return (urlsplit(url).hostname or "").lower().endswith(("youtube.com", "youtu.be"))
 
 
 def classify(stderr: str) -> str:
@@ -63,7 +70,7 @@ def download(url: str, workdir: str, env: dict) -> tuple[str | None, str | None,
     command = [
         sys.executable, "-m", "yt_dlp", "--no-playlist", "--no-warnings", "--socket-timeout", "20", "--retries", "2",
         "--max-filesize", str(max_bytes(env)), "--match-filter", "duration<=?" + str(MAX_DURATION_SECONDS),
-        "-f", "bv*[vcodec^=avc1]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b", "--merge-output-format", "mp4",
+        "-f", YT_FORMAT if is_youtube(url) else DEFAULT_FORMAT, "--merge-output-format", "mp4",
         "--print-to-file", "%(id)s", os.path.join(workdir, "id.txt"),
         "-o", os.path.join(workdir, "video.%(ext)s"),
     ]
@@ -73,6 +80,14 @@ def download(url: str, workdir: str, env: dict) -> tuple[str | None, str | None,
         with open(os.open(cookie_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as handle:
             handle.write(cookies)
         command += ["--cookies", cookie_path]
+    if is_youtube(url):
+        command += ["--js-runtimes", "node"]
+        yt_cookies = env.get("YT_COOKIES", "")
+        if yt_cookies:
+            yt_path = os.path.join(workdir, "yt_cookies.txt")
+            with open(os.open(yt_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as handle:
+                handle.write(yt_cookies)
+            command += ["--cookies", yt_path]
     command += ["--", url]
     try:
         result = subprocess.run(command, capture_output=True, text=True, timeout=300)
@@ -99,7 +114,8 @@ def download(url: str, workdir: str, env: dict) -> tuple[str | None, str | None,
 def resolved_key(url: str, video_id: str | None) -> str | None:
     if not video_id:
         return None
-    return ("ig:" if is_instagram(url) else "tt:") + video_id
+    prefix = "ig:" if is_instagram(url) else "yt:" if is_youtube(url) else "tt:"
+    return prefix + video_id
 
 
 def send_photos(env: dict, item: dict, url: str, workdir: str, mark) -> str:
@@ -146,7 +162,7 @@ def process(env: dict, item: dict) -> str:
     token = env["RUBIKA_TOKEN"]
     with tempfile.TemporaryDirectory(prefix="dl") as workdir:
         video, video_id, error = download(url, workdir, env)
-        if error == "photo_post":
+        if error == "photo_post" and not is_youtube(url):
             return send_photos(env, item, url, workdir, mark)
         if error or not video:
             mark({"status": "failed", "error": error or "download_failed"})

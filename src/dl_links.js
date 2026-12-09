@@ -4,6 +4,8 @@ const URL_CHARS = /^[A-Za-z0-9\-._~:/?#[\]@!$&'()*+,;=%]+$/;
 const IG_HOSTS = new Set(["instagram.com", "www.instagram.com", "m.instagram.com", "instagr.am", "www.instagr.am"]);
 const TT_HOSTS = new Set(["tiktok.com", "www.tiktok.com", "m.tiktok.com", "vm.tiktok.com", "vt.tiktok.com"]);
 const IG_CODE = /^[A-Za-z0-9_-]{5,30}$/;
+const YT_HOSTS = new Set(["youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be", "www.youtu.be"]);
+const YT_ID = /^[A-Za-z0-9_-]{11}$/;
 
 // Cuts a token at the first character that cannot be part of a URL (emoji, Persian letters) and trims trailing punctuation.
 function cleanToken(token) {
@@ -29,6 +31,7 @@ function parseOne(token) {
   const parts = url.pathname.split("/").filter(Boolean);
   if (IG_HOSTS.has(host)) return parseInstagram(parts);
   if (TT_HOSTS.has(host)) return parseTikTok(host, parts);
+  if (YT_HOSTS.has(host)) return parseYouTube(host, url, parts);
   return { ok: false, reason: "unsupported_platform" };
 }
 
@@ -54,6 +57,15 @@ function parseInstagram(parts) {
   else return { ok: false, reason: "instagram_unsupported_type" };
   if (!code || !IG_CODE.test(code)) return { ok: false, reason: "invalid_link" };
   return { ok: true, platform: "instagram", key: "ig:" + code, canonical: "https://www.instagram.com/" + kind + "/" + code + "/", needsResolve: false };
+}
+
+function parseYouTube(host, url, parts) {
+  let id = "";
+  if (host.endsWith("youtu.be")) id = parts[0] || "";
+  else if (parts[0] === "watch") id = url.searchParams.get("v") || "";
+  else if (["shorts", "embed", "live", "v"].includes(parts[0])) id = parts[1] || "";
+  if (!YT_ID.test(id)) return { ok: false, reason: "invalid_link" };
+  return { ok: true, platform: "youtube", key: "yt:" + id, canonical: "https://www.youtube.com/watch?v=" + id, needsResolve: false };
 }
 
 function parseTikTok(host, parts) {
