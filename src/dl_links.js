@@ -94,6 +94,19 @@ function parseTikTok(host, parts) {
   return { ok: false, reason: "tiktok_unsupported_type" };
 }
 
+const YT_QUALITIES = [360, 480, 720];
+const YT_DEFAULT_QUALITY = 480;
+function withQuality(body, tokens, chosen) {
+  let rest = body;
+  for (const token of tokens) rest = rest.split(token).join(" ");
+  rest = rest.replace(/[۰-۹]/g, (d) => "۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/[٠-٩]/g, (d) => "٠١٢٣٤٥٦٧٨٩".indexOf(d));
+  const found = /(?:^|\s)(\d{3,4})p?(?=\s|$)/i.exec(rest);
+  if (!found) return { request: true, ...chosen, quality: YT_DEFAULT_QUALITY };
+  const q = Number(found[1]);
+  if (!YT_QUALITIES.includes(q)) return { request: true, ok: false, reason: "bad_quality" };
+  return { request: true, ...chosen, quality: q };
+}
+
 // Returns { request: false } when the message is not a downloader request (let other handlers see it),
 // { request: true, silent: true } for a bare "/", or { request: true, ok, ... } with the parsed link / error reason.
 export function parseDownloadRequest(text) {
@@ -107,6 +120,6 @@ export function parseDownloadRequest(text) {
   const good = parsed.filter((p) => p.ok);
   const keys = new Set(good.map((p) => p.key));
   if (keys.size > 1 || (keys.size === 1 && parsed.some((p) => !p.ok))) return { request: true, ok: false, reason: "multiple_links" };
-  if (good.length) return { request: true, ...good[0] };
+  if (good.length) return good[0].platform === "youtube" ? withQuality(body, tokens, good[0]) : { request: true, ...good[0] };
   return { request: true, ...parsed[0] };
 }

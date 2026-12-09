@@ -8,6 +8,7 @@ const RUBIKA_API = "https://botapi.rubika.ir/v3";
 const DEFAULT_GROUP = "g0HOrsP0541eac40b98b1ac48a542eac";
 const WORKFLOW = "media-download.yml";
 const LIMIT_MS = 10 * 60 * 1000;
+const YT_LIMIT_MS = 30 * 60 * 1000;
 const WINDOW_MS = 30 * 60 * 1000;
 const MAX_ACTIVE = 3;
 const DEFAULT_DAILY_CAP = 40;
@@ -16,12 +17,13 @@ const te = new TextEncoder();
 
 const ERRORS = {
   invalid_link: "❌ لینک معتبر نیست.",
-  unsupported_platform: "❌ فقط لینک اینستاگرام و تیک‌تاک پشتیبانی می‌شود.",
+  unsupported_platform: "❌ فقط لینک اینستاگرام، تیک‌تاک و یوتیوب پشتیبانی می‌شود.",
   instagram_stories_unsupported: "❌ استوری و هایلایت اینستاگرام پشتیبانی نمی‌شود.",
   instagram_unsupported_type: "❌ این نوع لینک اینستاگرام پشتیبانی نمی‌شود؛ لینک پست، ریل یا IGTV بفرست.",
   tiktok_photo_unsupported: "❌ پست عکس تیک‌تاک پشتیبانی نمی‌شود؛ فقط ویدیو.",
   tiktok_unsupported_type: "❌ این نوع لینک تیک‌تاک پشتیبانی نمی‌شود؛ لینک ویدیو بفرست.",
   multiple_links: "❌ در هر پیام فقط یک لینک بفرست.",
+  bad_quality: "❌ کیفیت یوتیوب فقط می‌تواند ۳۶۰، ۴۸۰ یا ۷۲۰ باشد؛ مثلاً: / لینک 720",
 };
 const faNum = (n) => String(n).replace(/[0-9]/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[Number(d)]);
 
@@ -92,7 +94,7 @@ export async function runDlOwnerCommand(env, cmd) {
     "📥 دانلودر گروه: " + (on ? "✅ روشن" : "⛔ خاموش"),
     off ? "⚠️ ربات خاموش است یا انتشار متوقف شده؛ تا برداشتن آن، دانلود انجام نمی‌شود." : null,
     "• امروز: " + faNum(today) + " از سقف " + faNum(dailyCap(env)) + " | در جریان: " + faNum(active) + " | کش: " + faNum(cached),
-    "• محدودیت: هر عضو هر ۱۰ دقیقه یک دانلود (مالک معاف)",
+    "• محدودیت: هر عضو هر ۱۰ دقیقه یک دانلود، یوتیوب هر ۳۰ دقیقه یک بار (مالک معاف)",
     "• دستورها: /دانلود روشن — /دانلود خاموش — /دانلود وضعیت",
   ].filter(Boolean).join("\n");
 }
@@ -161,34 +163,38 @@ async function processRequest(env, ev, req, isOwner) {
   }
   if (!req.ok) { await throttled("dlerr|" + ev.sender + "|" + minute, ERRORS[req.reason] || ERRORS.invalid_link); return; }
   await expireStale(env, now);
-  // Per-member limit: 1 download per 10 minutes (owner exempt). The UPSERT is atomic.
+  const isYt = req.platform === "youtube";
+  const jobKey = isYt ? req.key + ":" + (req.quality || 480) : req.key;
+  const limitUser = isYt ? "yt|" + ev.sender : ev.sender;
+  const limitMs = isYt ? YT_LIMIT_MS : LIMIT_MS;
+  // Per-member limit: 1 download per 10 minutes, YouTube 1 per 30 minutes with its own counter (owner exempt). The UPSERT is atomic.
   if (!isOwner) {
     const got = await env.DB.prepare("INSERT INTO dl_members(user_guid, last_at) VALUES(?, ?) ON CONFLICT(user_guid) DO UPDATE SET last_at = excluded.last_at WHERE dl_members.last_at <= ? RETURNING last_at")
-      .bind(ev.sender, now, now - LIMIT_MS).first();
+      .bind(limitUser, now, now - limitMs).first();
     if (!got) {
-      const row = await env.DB.prepare("SELECT last_at FROM dl_members WHERE user_guid = ?").bind(ev.sender).first();
-      const mins = Math.max(1, Math.ceil((Number(row?.last_at || now) + LIMIT_MS - now) / 60000));
-      await throttled("dlwait|" + ev.sender + "|" + minute, "⏳ هر عضو هر ۱۰ دقیقه یک دانلود می‌تواند بگیرد؛ " + faNum(mins) + " دقیقهٔ دیگر دوباره امتحان کن.");
+      const row = await env.DB.prepare("SELECT last_at FROM dl_members WHERE user_guid = ?").bind(limitUser).first();
+      const mins = Math.max(1, Math.ceil((Number(row?.last_at || now) + limitMs - now) / 60000));
+      await throttled("dlwait|" + limitUser + "|" + minute, "⏳ هر عضو هر " + faNum(isYt ? 30 : 10) + " دقیقه یک دانلود" + (isYt ? " یوتیوب" : "") + " می‌تواند بگیرد؛ " + faNum(mins) + " دقیقهٔ دیگر دوباره امتحان کن.");
       return;
     }
   }
-  const refund = async () => { if (!isOwner) await env.DB.prepare("UPDATE dl_members SET last_at = 0 WHERE user_guid = ?").bind(ev.sender).run(); };
+  const refund = async () => { if (!isOwner) await env.DB.prepare("UPDATE dl_members SET last_at = 0 WHERE user_guid = ?").bind(limitUser).run(); };
   // Cache: the video was already uploaded to Rubika once, so resending its file_id costs nothing.
-  const hit = await env.DB.prepare("SELECT file_id FROM dl_cache WHERE key = ?").bind(req.key).first();
+  const hit = await env.DB.prepare("SELECT file_id FROM dl_cache WHERE key = ?").bind(jobKey).first();
   if (hit) {
     const sent = await rb(env, "sendFile", { chat_id: ev.chat, file_id: hit.file_id, reply_to_message_id: ev.mid });
     if (sent.ok) return;
-    await env.DB.prepare("DELETE FROM dl_cache WHERE key = ?").bind(req.key).run(); // stale file_id: fall through to a fresh download
+    await env.DB.prepare("DELETE FROM dl_cache WHERE key = ?").bind(jobKey).run(); // stale file_id: fall through to a fresh download
   }
-  const dup = await env.DB.prepare("SELECT id FROM dl_jobs WHERE key = ? AND status IN ('queued','running') AND created_at > ?").bind(req.key, now - WINDOW_MS).first();
-  if (dup) { await refund(); await throttled("dldup|" + req.key + "|" + minute, "⏳ این لینک همین حالا در حال آماده‌سازی است؛ چند دقیقهٔ دیگر دوباره بفرست."); return; }
+  const dup = await env.DB.prepare("SELECT id FROM dl_jobs WHERE key = ? AND status IN ('queued','running') AND created_at > ?").bind(jobKey, now - WINDOW_MS).first();
+  if (dup) { await refund(); await throttled("dldup|" + jobKey + "|" + minute, "⏳ این لینک همین حالا در حال آماده‌سازی است؛ چند دقیقهٔ دیگر دوباره بفرست."); return; }
   const active = Number((await env.DB.prepare("SELECT COUNT(*) AS c FROM dl_jobs WHERE status IN ('queued','running') AND created_at > ?").bind(now - WINDOW_MS).first())?.c || 0);
   if (active >= MAX_ACTIVE) { await refund(); await throttled("dlbusy|" + ev.chat + "|" + minute, "⏳ الان چند دانلود در جریان است؛ چند دقیقهٔ دیگر دوباره امتحان کن."); return; }
   const dayStart = Date.parse(new Date(now).toISOString().slice(0, 10) + "T00:00:00.000Z");
   const today = Number((await env.DB.prepare("SELECT COUNT(*) AS c FROM dl_jobs WHERE created_at >= ?").bind(dayStart).first())?.c || 0);
   if (today >= dailyCap(env)) { await refund(); await throttled("dlcap|" + ev.chat + "|" + Math.floor(now / 3600000), "📥 سقف دانلود امروز پر شده؛ فردا دوباره امتحان کن."); return; }
   const job = await env.DB.prepare("INSERT INTO dl_jobs (key, platform, canonical, needs_resolve, chat_id, reply_mid, sender, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'queued', ?) RETURNING id")
-    .bind(req.key, req.platform, req.canonical, req.needsResolve ? 1 : 0, ev.chat, ev.mid, ev.sender, now).first();
+    .bind(jobKey, req.platform, req.canonical, req.needsResolve ? 1 : 0, ev.chat, ev.mid, ev.sender, now).first();
   if (!job) { await refund(); return; }
   const status = await reply("⏳ در حال آماده‌سازی… (چند دقیقه طول می‌کشد)");
   const statusMid = status.ok && status.data && status.data.data && typeof status.data.data.message_id === "string" ? status.data.data.message_id : "";

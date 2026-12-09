@@ -25,7 +25,20 @@ RUN_BUDGET_SECONDS = 600
 MAX_DURATION_SECONDS = 600
 VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{5,30}$")
 DEFAULT_FORMAT = "bv*[vcodec^=avc1]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b"
-YT_FORMAT = "bv*[height<=720][vcodec^=avc1]+ba[ext=m4a]/b[height<=720][ext=mp4]/bv*[height<=480]+ba/b[height<=480]"
+YT_KEY_RE = re.compile(r"^yt:[A-Za-z0-9_-]{11}:(360|480|720)$")
+
+
+def yt_format(quality: int) -> str:
+    h = "[height<=%d]" % quality
+    return "bv*%s[vcodec^=avc1]+ba[ext=m4a]/b%s[ext=mp4]/bv*%s+ba/b%s" % (h, h, h, h)
+
+
+def yt_quality(item: dict) -> int:
+    match = YT_KEY_RE.fullmatch(str(item.get("key") or ""))
+    return int(match.group(1)) if match else 480
+
+
+YT_FORMAT = yt_format(480)  # kept for compatibility
 
 
 def max_bytes(env: dict) -> int:
@@ -65,13 +78,14 @@ def classify(stderr: str) -> str:
     return "download_failed"
 
 
-def download(url: str, workdir: str, env: dict) -> tuple[str | None, str | None, str]:
+def download(url: str, workdir: str, env: dict, quality: int = 480) -> tuple[str | None, str | None, str]:
     """Returns (video_path, video_id, error_code). error_code is '' on success."""
     command = [
         sys.executable, "-m", "yt_dlp", "--no-playlist", "--no-warnings", "--socket-timeout", "20", "--retries", "2",
         "--max-filesize", str(max_bytes(env)), "--match-filter", "duration<=?" + str(MAX_DURATION_SECONDS),
-        "-f", YT_FORMAT if is_youtube(url) else DEFAULT_FORMAT, "--merge-output-format", "mp4",
+        "-f", yt_format(quality) if is_youtube(url) else DEFAULT_FORMAT, "--merge-output-format", "mp4",
         "--print-to-file", "%(id)s", os.path.join(workdir, "id.txt"),
+        "--print-to-file", "%(format_id)s %(height)s %(vcodec)s", os.path.join(workdir, "fmt.txt"),
         "-o", os.path.join(workdir, "video.%(ext)s"),
     ]
     cookies = env.get("DL_INSTAGRAM_COOKIES", "")
@@ -101,6 +115,11 @@ def download(url: str, workdir: str, env: dict) -> tuple[str | None, str | None,
         return None, None, classify(result.stderr)
     if os.path.getsize(video) > max_bytes(env) or os.path.getsize(video) == 0:
         return None, None, "too_large"
+    try:
+        with open(os.path.join(workdir, "fmt.txt"), encoding="utf-8") as handle:
+            print("dl_format", handle.read().strip().replace("\n", " | ")[:120], flush=True)
+    except OSError:
+        pass
     video_id = None
     try:
         with open(os.path.join(workdir, "id.txt"), encoding="utf-8") as handle:
@@ -161,7 +180,17 @@ def process(env: dict, item: dict) -> str:
         return "invalid_url"
     token = env["RUBIKA_TOKEN"]
     with tempfile.TemporaryDirectory(prefix="dl") as workdir:
-        video, video_id, error = download(url, workdir, env)
+        quality = yt_quality(item)
+        video, video_id, error = download(url, workdir, env, quality)
+        if error == "too_large" and is_youtube(url) and quality > 360:
+            lower = 480 if quality == 720 else 360
+            print("dl_quality_fallback", quality, "->", lower, flush=True)
+            for stale in glob.glob(os.path.join(workdir, "video.*")) + glob.glob(os.path.join(workdir, "*.txt")):
+                try:
+                    os.remove(stale)
+                except OSError:
+                    pass
+            video, video_id, error = download(url, workdir, env, lower)
         if error == "photo_post" and not is_youtube(url):
             return send_photos(env, item, url, workdir, mark)
         if error or not video:

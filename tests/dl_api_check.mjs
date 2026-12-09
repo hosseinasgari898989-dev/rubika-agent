@@ -34,7 +34,7 @@ async function fresh() {
 const req = (path, body, auth = "Bearer " + TOKEN, method = "POST") => new Request("https://w.example" + path, { method, headers: { authorization: auth, "content-type": "application/json" }, body: method === "POST" ? JSON.stringify(body) : undefined });
 const call = async (env, path, body) => { const r = await handleDlApi(req(path, body), env); return { status: r.status, body: await r.json() }; };
 const addJob = (env, over = {}) => env.DB.db.prepare("INSERT INTO dl_jobs(key,platform,canonical,needs_resolve,chat_id,reply_mid,status_mid,sender,status,created_at,claimed_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)")
-  .run(over.key || "ig:ABCDE12345", "instagram", "https://www.instagram.com/reel/ABCDE12345/", over.needs ?? 0, "g0X", "m1", "st1", "u0A", over.status || "queued", over.created ?? Date.now(), over.claimed ?? null);
+  .run(over.key || "ig:ABCDE12345", over.platform || "instagram", over.canonical || "https://www.instagram.com/reel/ABCDE12345/", over.needs ?? 0, "g0X", "m1", "st1", over.sender || "u0A", over.status || "queued", over.created ?? Date.now(), over.claimed ?? null);
 const job = (env, id) => env.DB.db.prepare("SELECT * FROM dl_jobs WHERE id = ?").get(id);
 
 // Auth and routing.
@@ -120,5 +120,25 @@ const job = (env, id) => env.DB.db.prepare("SELECT * FROM dl_jobs WHERE id = ?")
   const env = await fresh();
   assert.equal((await call(env, "/api/dl/mark", { id: "x", status: "done" })).status, 400);
   assert.equal((await call(env, "/api/dl/mark", { id: 1, status: "nope" })).status, 400);
+}
+// YouTube quality suffix stays the primary cache key; it survives next -> done.
+{
+  const env = await fresh();
+  addJob(env, { key: "yt:abcdefghijk:720", platform: "youtube", canonical: "https://www.youtube.com/watch?v=abcdefghijk", sender: "u0YT" });
+  const { body: { item } } = await call(env, "/api/dl/next", {});
+  assert.equal(item.key, "yt:abcdefghijk:720");
+  await call(env, "/api/dl/mark", { id: item.id, status: "sending" });
+  assert.equal((await call(env, "/api/dl/mark", { id: item.id, status: "done", file_id: "ytfile" })).body.updated, true);
+  assert.deepEqual(env.DB.db.prepare("SELECT key,file_id FROM dl_cache").all().map((row) => row.key + "=" + row.file_id), ["yt:abcdefghijk:720=ytfile"]);
+}
+// A failed YouTube job refunds only its independent YouTube throttle counter.
+{
+  const env = await fresh();
+  addJob(env, { key: "yt:abcdefghijk:480", platform: "youtube", sender: "u0YT" });
+  env.DB.db.exec("INSERT INTO dl_members(user_guid,last_at) VALUES('u0YT',111),('yt|u0YT',222)");
+  const { body: { item } } = await call(env, "/api/dl/next", {});
+  assert.equal((await call(env, "/api/dl/mark", { id: item.id, status: "failed", error: "download_failed" })).body.updated, true);
+  assert.equal(env.DB.db.prepare("SELECT last_at FROM dl_members WHERE user_guid='yt|u0YT'").get().last_at, 0);
+  assert.equal(env.DB.db.prepare("SELECT last_at FROM dl_members WHERE user_guid='u0YT'").get().last_at, 111);
 }
 console.log("dl_api: all checks passed");

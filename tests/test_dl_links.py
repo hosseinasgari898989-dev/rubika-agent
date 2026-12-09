@@ -52,11 +52,24 @@ SCRIPT = r"""
 import { parseDownloadRequest } from "%s";
 const cases = %s;
 const notRequests = %s;
+const quality = (text) => {
+  const r = parseDownloadRequest(text);
+  return { hasQuality: Object.prototype.hasOwnProperty.call(r, "quality"), quality: r.quality ?? null, ok: r.ok ?? null, reason: r.reason ?? null };
+};
 const out = { cases: cases.map(([text]) => { const r = parseDownloadRequest(text); return r.ok ? r.key : (r.silent ? "SILENT" : r.reason || "NOT_REQUEST"); }),
   notRequests: notRequests.map((t) => parseDownloadRequest(t).request),
   silent: parseDownloadRequest("/").silent, silent2: parseDownloadRequest("/   ").silent,
   canon: [parseDownloadRequest("/ instagram.com/reels/C8aBcDeFgHi?igsh=x").canonical, parseDownloadRequest("/ https://www.tiktok.com/@a.b/video/7301234567890123456?x=1").canonical,
-          parseDownloadRequest("/ https://vm.tiktok.com/ZMabcdEfG").needsResolve, parseDownloadRequest("/ https://www.instagram.com/reel/C8aBcDeFgHi/").needsResolve] };
+          parseDownloadRequest("/ https://vm.tiktok.com/ZMabcdEfG").needsResolve, parseDownloadRequest("/ https://www.instagram.com/reel/C8aBcDeFgHi/").needsResolve],
+  qualities: [
+    quality("/ https://www.youtube.com/watch?v=abcdefghijk 720"),
+    quality("/ https://www.youtube.com/watch?v=abcdefghijk"),
+    quality("/ https://www.youtube.com/watch?v=abcdefghijk 720p"),
+    quality("/ https://www.youtube.com/watch?v=abcdefghijk ۷۲۰"),
+    quality("/ https://www.youtube.com/watch?v=abcdefghijk 1080"),
+    quality("/ https://www.instagram.com/reel/C8aBcDeFgHi/ 720"),
+    quality("/ https://www.tiktok.com/@some.user/video/7301234567890123456 720")
+  ] };
 console.log(JSON.stringify(out));
 """ % ((ROOT / "src" / "dl_links.js").as_posix(), json.dumps(CASES), json.dumps(NOT_REQUESTS))
 
@@ -72,6 +85,15 @@ class DownloadLinksTest(unittest.TestCase):
         self.assertEqual(out["notRequests"], [False] * len(NOT_REQUESTS))
         self.assertTrue(out["silent"] and out["silent2"])
         self.assertEqual(out["canon"], ["https://www.instagram.com/reel/C8aBcDeFgHi/", "https://www.tiktok.com/@a.b/video/7301234567890123456", True, False])
+        self.assertEqual(out["qualities"], [
+            {"hasQuality": True, "quality": 720, "ok": True, "reason": None},
+            {"hasQuality": True, "quality": 480, "ok": True, "reason": None},
+            {"hasQuality": True, "quality": 720, "ok": True, "reason": None},
+            {"hasQuality": True, "quality": 720, "ok": True, "reason": None},
+            {"hasQuality": False, "quality": None, "ok": False, "reason": "bad_quality"},
+            {"hasQuality": False, "quality": None, "ok": True, "reason": None},
+            {"hasQuality": False, "quality": None, "ok": True, "reason": None},
+        ])
 
 
 if __name__ == "__main__":
