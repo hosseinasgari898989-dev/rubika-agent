@@ -279,6 +279,15 @@ class TestSearch(Base):
         self.assertEqual(os.listdir(self.work), [os.path.basename(res["audio_path"])])
         self.assertNotIn(TOKEN, buf.getvalue())
 
+    def test_youtube_uses_node_runtime(self):
+        r = FakeRunner(shazam=[BL], yt=[ent("The Weeknd - Blinding Lights", "The Weeknd - Topic", 200, "https://yt/ok")])
+        self.go(r, FakeSession(BL_DZ), env={"YT_COOKIES": COOKIES})
+        yt = [c for c in r.calls if "--cookies" in c]
+        self.assertTrue(yt)
+        for c in yt:
+            i = c.index("--js-runtimes")
+            self.assertEqual(c[i + 1], "node")
+
     def test_preview_fallback(self):
         sess = FakeSession(BL_DZ)
         res = self.go(FakeRunner(shazam=[BL]), sess)
