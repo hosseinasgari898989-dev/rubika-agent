@@ -6,6 +6,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 from urllib.parse import urlparse
 
 MAX_BYTES = 50 * 1024 * 1024
@@ -192,7 +193,10 @@ def _shazam(wav, runner):
 def _recognize(media, workdir, runner, emit):
     cut_sent = False
     total = len(SEG_STARTS)
+    t0 = time.monotonic()
     for i, start in enumerate(SEG_STARTS, 1):
+        if time.monotonic() - t0 > 150:
+            break
         if not cut_sent:
             emit("cut")
             cut_sent = True
@@ -208,6 +212,25 @@ def _recognize(media, workdir, runner, emit):
         if res:
             return res
     return None
+
+
+def _diag(name, cp, entries, state):
+    if not state.get("diag"):
+        return
+    err = str(getattr(cp, "stderr", "") or "").lower() if cp is not None else ""
+    if cp is None:
+        code = "timeout"
+    elif "sign in" in err or "not a bot" in err:
+        code = "sign_in_required"
+    elif "cookies" in err and ("invalid" in err or "expired" in err or "no longer valid" in err):
+        code = "cookies_rejected"
+    elif entries:
+        code = "results_%d" % len(entries)
+    elif err.strip():
+        code = "error_other"
+    else:
+        code = "no_results"
+    print("song_diag %s %s" % (name, code), file=sys.stderr, flush=True)
 
 
 def _deezer(session, query):
@@ -287,6 +310,7 @@ def _search_source(name, prefix, extra, query, c_title, c_artist, workdir, runne
     cp = _run(runner, YTDLP + extra + ["-J", "--no-warnings", prefix + query], LIST_TIMEOUT)
     data = _jload(_out(cp)) if cp is not None else None
     entries = data.get("entries") if isinstance(data, dict) else None
+    _diag(name, cp, entries, state)
     announced = False
     for n, (_, url, dur) in enumerate(_rank(entries or [], c_title, c_artist)[:5]):
         if not announced:
@@ -298,6 +322,7 @@ def _search_source(name, prefix, extra, query, c_title, c_artist, workdir, runne
                                            "-x", "--audio-format", "mp3", "--audio-quality", "5",
                                            "-o", tmpl, url], DL_TIMEOUT)
         if not _ok(cp):
+            _diag(name + "_dl", cp, None, state)
             continue
         f = _find(workdir, stem + ".")
         f = _to_mp3(f, runner) if f else None
@@ -364,7 +389,7 @@ def _pipeline(kind, ref, workdir, emit, env, runner, session, keep):
     emit("identified", "%s - %s" % (artist, title) if artist else title)
 
     query = _clean("%s %s" % (artist, title))
-    state = {"too_large": False}
+    state = {"too_large": False, "diag": str(env.get("SONG_DIAG") or "") == "1"}
     found = _search_source("soundcloud", "scsearch10:", [], query, title, artist,
                            workdir, runner, emit, state)
     src, full = "soundcloud", True

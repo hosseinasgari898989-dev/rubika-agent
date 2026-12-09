@@ -361,6 +361,17 @@ class TestRobustness(Base):
             for bad in ("http", "ZSabc123", TOKEN, "DRM"):
                 self.assertNotIn(bad, d)
 
+    def test_diag_codes_only_when_enabled(self):
+        r = FakeRunner(shazam=[BL], sc=GOOD_SC, yt=GOOD_SC, drm=["https://sc.example/ok"])
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(buf):
+            self.go(r, FakeSession(BL_DZ), env={"YT_COOKIES": COOKIES, "SONG_DIAG": "1"})
+        out = buf.getvalue()
+        self.assertIn("song_diag youtube", out)
+        self.assertNotIn(TOKEN, out)
+        for line in out.splitlines():
+            self.assertRegex(line, r"^song_diag [a-z_]+ [a-z_0-9]+$")
+
     def test_mutagen_missing_is_silent(self):
         with mock.patch.dict(sys.modules, {"mutagen": None, "mutagen.id3": None}):
             res = self.go(FakeRunner(shazam=[BL], sc=GOOD_SC), FakeSession(BL_DZ))
