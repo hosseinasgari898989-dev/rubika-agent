@@ -2,13 +2,14 @@
 // validates it, applies the gates and limits, answers from the file_id cache at zero cost, or creates a job,
 // replies with a status message and dispatches the GitHub Actions workflow media-download.yml (step 3 builds it).
 // Only tiny operational rows live in D1 (jobs, cache of Rubika file_ids, per-member limit). No media is stored.
-import { parseDownloadRequest } from "./dl_links.js";
+import { parseDownloadRequest, parseQualityAnswer } from "./dl_links.js";
 
 const RUBIKA_API = "https://botapi.rubika.ir/v3";
 const DEFAULT_GROUP = "g0HOrsP0541eac40b98b1ac48a542eac";
 const WORKFLOW = "media-download.yml";
 const LIMIT_MS = 10 * 60 * 1000;
 const YT_LIMIT_MS = 30 * 60 * 1000;
+const PENDING_MS = 3 * 60 * 1000;
 const WINDOW_MS = 30 * 60 * 1000;
 const MAX_ACTIVE = 3;
 const DEFAULT_DAILY_CAP = 40;
@@ -56,6 +57,7 @@ export async function ensureDlTables(env) {
     env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_dl_jobs_status ON dl_jobs(status, created_at)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS dl_cache (key TEXT PRIMARY KEY, file_id TEXT NOT NULL, created_at INTEGER NOT NULL)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS dl_members (user_guid TEXT PRIMARY KEY, last_at INTEGER NOT NULL)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS dl_pending (chat_id TEXT NOT NULL, sender TEXT NOT NULL, key TEXT NOT NULL, platform TEXT, canonical TEXT NOT NULL, needs_resolve INTEGER NOT NULL DEFAULT 0, req_mid TEXT NOT NULL, ask_mid TEXT, created_at INTEGER NOT NULL, PRIMARY KEY (chat_id, sender))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS art_group_msgs (chat_id TEXT NOT NULL, message_id TEXT NOT NULL, sender TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (chat_id, message_id))"),
   ]);
   tablesReady = true;
@@ -146,6 +148,7 @@ async function expireStale(env, now) {
   if (Math.random() < 0.02) {
     await env.DB.prepare("DELETE FROM dl_jobs WHERE done_at IS NOT NULL AND done_at < ?").bind(now - 7 * 24 * 3600 * 1000).run();
     await env.DB.prepare("DELETE FROM art_group_msgs WHERE created_at < ?").bind(now - KEEP_MS).run();
+    await env.DB.prepare("DELETE FROM dl_pending WHERE created_at < ?").bind(now - KEEP_MS).run();
   }
 }
 
@@ -217,13 +220,52 @@ export async function sendVideoAlongsideSong(env, ev, req, isOwner) {
   await processRequest(env, ev, { ...req, ok: true, request: true }, Boolean(isOwner), { alongsideSong: true });
 }
 
+// ---------- YouTube quality question: the member answers the bot's message with 360 / 480 / 720.
+async function takePending(env, ev, now) {
+  return env.DB.prepare("DELETE FROM dl_pending WHERE chat_id = ? AND sender = ? AND created_at > ? RETURNING key, platform, canonical, needs_resolve, req_mid, ask_mid")
+    .bind(ev.chat, ev.sender, now - PENDING_MS).first();
+}
+
+async function askQuality(env, ev, req, isOwner) {
+  await ensureDlTables(env);
+  const now = Date.now();
+  let blocked = (await getState(env, "dl_enabled")) !== "true" || (await getState(env, "bot_off")) === "true" || (await getState(env, "publishing_paused")) === "true";
+  if (!blocked && !isOwner) {
+    const row = await env.DB.prepare("SELECT last_at FROM dl_members WHERE user_guid = ?").bind("yt|" + ev.sender).first();
+    blocked = Boolean(row) && Number(row.last_at) > now - YT_LIMIT_MS;
+  }
+  // Disabled, paused or on cooldown: processRequest shows the right refusal, so nobody is asked for nothing.
+  if (blocked) return processRequest(env, ev, { ...req, quality: 480 }, isOwner);
+  const ask = await rb(env, "sendMessage", { chat_id: ev.chat, text: "🎞 کیفیت ویدیو را بنویس (فقط عدد): ۳۶۰ یا ۴۸۰ یا ۷۲۰\n⏱ تا ۳ دقیقه فرصت داری.", reply_to_message_id: ev.mid });
+  const askMid = ask.ok && ask.data && ask.data.data && typeof ask.data.data.message_id === "string" ? ask.data.data.message_id : "";
+  await env.DB.prepare("INSERT OR REPLACE INTO dl_pending (chat_id, sender, key, platform, canonical, needs_resolve, req_mid, ask_mid, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    .bind(ev.chat, ev.sender, req.key, req.platform, req.canonical, req.needsResolve ? 1 : 0, ev.mid, askMid, now).run();
+}
+
+async function finishPending(env, ev, pending, quality) {
+  const ownerGuid = await getState(env, "owner_user_guid");
+  const isOwner = Boolean(ownerGuid) && safeEqual(ownerGuid, ev.sender);
+  if (pending.ask_mid) await rb(env, "deleteMessage", { chat_id: ev.chat, message_id: pending.ask_mid });
+  await rb(env, "deleteMessage", { chat_id: ev.chat, message_id: ev.mid });
+  const req = { request: true, ok: true, platform: pending.platform, key: pending.key, canonical: pending.canonical, needsResolve: Boolean(pending.needs_resolve), quality };
+  await processRequest(env, { ...ev, mid: pending.req_mid }, req, isOwner);
+}
+
 // Returns true when the event was consumed (a downloader request or an owner command); false lets art see it.
 export async function handleDlGroup(env, ctx, ev) {
   if (env.RUBIKA_DL_INTAKE === "off" || !env.DB || !env.RUBIKA_TOKEN) return false;
   const group = env.RUBIKA_ART_GROUP_ID || DEFAULT_GROUP;
   if (ev.kind !== "text" || !ev.mid || !ev.sender || !safeEqual(ev.chat, group)) return false;
   const text = String(ev.text || "").trim();
-  if (!text.startsWith("/")) return false;
+  if (!text.startsWith("/")) {
+    const answer = parseQualityAnswer(text);
+    if (answer === null) return false;
+    await ensureDlTables(env);
+    const pending = await takePending(env, ev, Date.now());
+    if (!pending) return false;
+    ctx.waitUntil(finishPending(env, ev, pending, answer).catch(() => {}));
+    return true;
+  }
   const ownerCmd = parseDlOwnerCommand(text);
   const requestShape = text === "/" || /^\/\s/.test(text);
   if (!ownerCmd && !requestShape) return false;
@@ -244,6 +286,10 @@ export async function handleDlGroup(env, ctx, ev) {
   ctx.waitUntil(remember(env, ev).catch(() => {}));
   if (req.silent) return true;
   if (!(await firstSeen(env, "dl|" + ev.chat + "|" + ev.mid))) return true;
+  if (req.ok && req.platform === "youtube" && req.qualityDefault) {
+    ctx.waitUntil(askQuality(env, ev, req, isOwner).catch(() => {}));
+    return true;
+  }
   ctx.waitUntil(processRequest(env, ev, req, isOwner).catch(() => {}));
   return true;
 }

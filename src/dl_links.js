@@ -101,10 +101,17 @@ function withQuality(body, tokens, chosen) {
   for (const token of tokens) rest = rest.split(token).join(" ");
   rest = rest.replace(/[۰-۹]/g, (d) => "۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/[٠-٩]/g, (d) => "٠١٢٣٤٥٦٧٨٩".indexOf(d));
   const found = /(?:^|\s)(\d{3,4})p?(?=\s|$)/i.exec(rest);
-  if (!found) return { request: true, ...chosen, quality: YT_DEFAULT_QUALITY };
+  if (!found) return { request: true, ...chosen, quality: YT_DEFAULT_QUALITY, qualityDefault: true };
   const q = Number(found[1]);
   if (!YT_QUALITIES.includes(q)) return { request: true, ok: false, reason: "bad_quality" };
   return { request: true, ...chosen, quality: q };
+}
+
+// A member's answer to the quality question: exactly 360 / 480 / 720 (optional "p", Persian or Arabic digits), nothing else.
+export function parseQualityAnswer(text) {
+  const t = String(text || "").trim().replace(/[۰-۹]/g, (d) => "۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/[٠-٩]/g, (d) => "٠١٢٣٤٥٦٧٨٩".indexOf(d));
+  const m = /^(360|480|720)p?$/i.exec(t);
+  return m ? Number(m[1]) : null;
 }
 
 // Returns { request: false } when the message is not a downloader request (let other handlers see it),
