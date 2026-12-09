@@ -1,0 +1,119 @@
+from __future__ import annotations
+
+import re
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from agent.source import dl_mega_link as mega
+
+
+class FakeStorage:
+    def __init__(self, fail_export=False, names=None):
+        self.fail_export = fail_export
+        self.names = set(names or [])
+        self.uploaded = []
+        self.deleted = []
+
+    def upload(self, path, directory):
+        self.uploaded.append((Path(path).name, directory))
+        self.names.add(Path(path).name)
+        return "/Rubika-Agent/" + directory + "/" + Path(path).name
+
+    def export_link(self, remote):
+        if self.fail_export:
+            raise RuntimeError("export failed")
+        return "https://mega.nz/file/AbCd1234#" + "a" * 32
+
+    def delete(self, remote):
+        self.deleted.append(remote)
+        self.names.discard(remote.rsplit("/", 1)[-1])
+
+    def list_directory(self, directory):
+        return sorted(self.names)
+
+
+class MegaLinkTests(unittest.TestCase):
+    def test_ensure_megacmd_returns_when_already_installed(self):
+        runner = mock.Mock()
+        self.assertTrue(mega.ensure_megacmd(runner=runner, which=lambda name: True))
+        runner.assert_not_called()
+
+    def test_ensure_megacmd_installs_package_when_needed(self):
+        installed = set()
+        calls = []
+
+        def which(name):
+            return name in installed
+
+        def runner(args, **kwargs):
+            calls.append(args)
+            if args[:3] == ["sudo", "apt-get", "install"]:
+                installed.update({"mega-login", "mega-put"})
+            return subprocess.CompletedProcess(args, 0, "", "")
+
+        self.assertTrue(mega.ensure_megacmd(runner=runner, which=which))
+        self.assertEqual([call[0] for call in calls], ["curl", "sudo", "sudo"])
+        self.assertIn("megacmd-xUbuntu_24.04_amd64.deb", calls[0][-1])
+
+    def test_ensure_megacmd_returns_false_when_install_fails(self):
+        def runner(args, **kwargs):
+            code = 1 if args[:2] == ["sudo", "apt-get"] and args[2] == "update" else 0
+            return subprocess.CompletedProcess(args, code, "", "failed")
+
+        self.assertFalse(mega.ensure_megacmd(runner=runner, which=lambda name: False))
+
+    def test_login_requires_both_credentials(self):
+        runner = mock.Mock(return_value=subprocess.CompletedProcess([], 0, "", ""))
+        self.assertFalse(mega.login({}, runner=runner))
+        self.assertFalse(mega.login({"MEGA_EMAIL": "x"}, runner=runner))
+        runner.assert_not_called()
+        env = {"MEGA_EMAIL": "user@example.test", "MEGA_PASSWORD": "secret"}
+        self.assertTrue(mega.login(env, runner=runner))
+        self.assertEqual([c.args[0] for c in runner.call_args_list], [
+            ["mega-login", "user@example.test", "secret"],
+            ["mega-whoami"],
+        ])
+
+    def test_make_link_uploads_unique_file_and_returns_public_url(self):
+        storage = FakeStorage()
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "video.mp4"
+            source.write_bytes(b"video")
+            url, remote = mega.make_link(source, 7, storage=storage)
+            self.assertTrue(mega.REMOTE_RE.fullmatch(remote), remote)
+            self.assertRegex(url, r"^https://mega\.(?:nz|io)/file/[A-Za-z0-9_-]+#[A-Za-z0-9_-]+$")
+            self.assertEqual(storage.uploaded[0][1], "tmp-links")
+            self.assertEqual(Path(folder, remote.rsplit("/", 1)[-1]).read_bytes(), b"video")
+            self.assertFalse(source.exists())
+
+    def test_make_link_deletes_uploaded_file_when_export_fails(self):
+        storage = FakeStorage(fail_export=True)
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "video.mp4"
+            source.write_bytes(b"video")
+            with self.assertRaisesRegex(RuntimeError, "export failed"):
+                mega.make_link(source, 7, storage=storage)
+        self.assertEqual(len(storage.deleted), 1)
+        self.assertTrue(mega.REMOTE_RE.fullmatch(storage.deleted[0]))
+
+    def test_delete_if_present_deleted_missing_and_rejects_other_paths(self):
+        filename = "dl7-12345678.mp4"
+        storage = FakeStorage(names={filename})
+        remote = "/Rubika-Agent/tmp-links/" + filename
+        self.assertEqual(mega.delete_if_present(remote, storage=storage), "deleted")
+        self.assertEqual(storage.deleted, [remote])
+        self.assertEqual(mega.delete_if_present(remote, storage=storage), "missing")
+        for bad in (
+            "/Rubika-Agent/staging/" + filename,
+            "/Rubika-Agent/tmp-links/../" + filename,
+            "/other/tmp-links/" + filename,
+        ):
+            with self.subTest(path=bad), self.assertRaises(ValueError):
+                mega.delete_if_present(bad, storage=storage)
+
+
+if __name__ == "__main__":
+    unittest.main()

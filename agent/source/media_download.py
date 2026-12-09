@@ -12,7 +12,7 @@ import tempfile
 import time
 from urllib.parse import urlsplit
 
-from agent.source import media_photos
+from agent.source import dl_mega_link, media_photos
 from agent.source.art_publish import _api, _rubika, _upload, publishing_allowed
 
 ALLOWED_HOSTS = {
@@ -43,8 +43,15 @@ YT_FORMAT = yt_format(480)  # kept for compatibility
 
 def max_bytes(env: dict) -> int:
     raw = env.get("RUBIKA_DL_MAX_MB", "")
-    mb = int(raw) if raw.isdigit() else 45
+    mb = int(raw) if raw.isdigit() else 40
     return min(100, max(5, mb)) * 1024 * 1024
+
+
+def link_bytes(env: dict) -> int:
+    """Files above max_bytes (Rubika limit) but up to this size are posted as a temporary MEGA link."""
+    raw = env.get("RUBIKA_DL_LINK_MAX_MB", "")
+    mb = int(raw) if raw.isdigit() else 300
+    return min(1000, max(max_bytes(env) // (1024 * 1024), mb)) * 1024 * 1024
 
 
 def valid_url(url: str) -> bool:
@@ -82,7 +89,7 @@ def download(url: str, workdir: str, env: dict, quality: int = 480) -> tuple[str
     """Returns (video_path, video_id, error_code). error_code is '' on success."""
     command = [
         sys.executable, "-m", "yt_dlp", "--no-playlist", "--no-warnings", "--socket-timeout", "20", "--retries", "2",
-        "--max-filesize", str(max_bytes(env)), "--match-filter", "duration<=?" + str(MAX_DURATION_SECONDS),
+        "--max-filesize", str(link_bytes(env)), "--match-filter", "duration<=?" + str(MAX_DURATION_SECONDS),
         "-f", yt_format(quality) if is_youtube(url) else DEFAULT_FORMAT, "--merge-output-format", "mp4",
         "--print-to-file", "%(id)s", os.path.join(workdir, "id.txt"),
         "--print-to-file", "%(format_id)s %(height)s %(vcodec)s", os.path.join(workdir, "fmt.txt"),
@@ -113,7 +120,7 @@ def download(url: str, workdir: str, env: dict, quality: int = 480) -> tuple[str
         tail = (result.stderr or "")[-400:].replace("\n", " | ")
         print("yt_dlp_failed exit=%s tail=%s" % (result.returncode, tail), flush=True)
         return None, None, classify(result.stderr)
-    if os.path.getsize(video) > max_bytes(env) or os.path.getsize(video) == 0:
+    if os.path.getsize(video) > link_bytes(env) or os.path.getsize(video) == 0:
         return None, None, "too_large"
     try:
         with open(os.path.join(workdir, "fmt.txt"), encoding="utf-8") as handle:
@@ -171,6 +178,72 @@ def send_photos(env: dict, item: dict, url: str, workdir: str, mark) -> str:
     return "sent_photos:%d" % len(uploaded)
 
 
+def upload_video(token: str, path: str) -> str:
+    with open(path, "rb") as handle:
+        body = handle.read()
+    upload_url = _rubika(token, "requestSendFile", {"type": "Video"}).get("upload_url")
+    return _upload(str(upload_url), body, "video.mp4")
+
+
+def compress_video(video: str, workdir: str) -> str | None:
+    out = os.path.join(workdir, "small.mp4")
+    command = ["ffmpeg", "-y", "-i", video, "-vf", "scale='min(720,iw)':-2", "-c:v", "libx264", "-preset", "veryfast",
+               "-crf", "30", "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", out]
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=300)
+    except (subprocess.TimeoutExpired, OSError):
+        return None
+    if result.returncode != 0 or not os.path.exists(out) or os.path.getsize(out) == 0:
+        return None
+    return out
+
+
+def try_send(env: dict, item: dict, token: str, path: str, mark, state: dict) -> bool:
+    """One full attempt: upload, then post. state: sending (job already marked), gone (job expired), file_id."""
+    try:
+        file_id = upload_video(token, path)
+    except Exception as exc:
+        print("dl_upload_failed", type(exc).__name__, flush=True)
+        return False
+    if not state["sending"]:
+        if not mark({"status": "sending"}).get("updated"):
+            state["gone"] = True
+            return False
+        state["sending"] = True
+    try:
+        _rubika(token, "sendFile", {"chat_id": item["chat_id"], "file_id": file_id, "reply_to_message_id": item["reply_mid"]})
+    except Exception as exc:
+        print("dl_send_failed", type(exc).__name__, flush=True)
+        return False
+    state["file_id"] = file_id
+    return True
+
+
+def send_link(env: dict, item: dict, video: str, mark, sending: bool = False, reason: str = "too_large") -> str:
+    """MEGA upload + public link; the Worker posts it and the cleanup (started by the Worker cron) deletes the file later."""
+    if not sending and not mark({"status": "sending"}).get("updated"):
+        return "job_no_longer_running"
+    try:
+        if not (dl_mega_link.ensure_megacmd() and dl_mega_link.login(env)):
+            raise RuntimeError("mega_unavailable")
+        url, remote = dl_mega_link.make_link(video, int(item["id"]))
+        try:
+            mark({"status": "link", "url": url, "remote_path": remote, "ttl_minutes": 60})
+        except Exception:
+            dl_mega_link.delete_if_present(remote)
+            raise
+    except Exception as exc:
+        print("dl_link_failed", type(exc).__name__, flush=True)
+        try:
+            mark({"status": "link_failed", "reason": reason})
+        except Exception:
+            pass
+        return "link_failed:" + type(exc).__name__
+    finally:
+        dl_mega_link.logout()
+    return "sent_link"
+
+
 def process(env: dict, item: dict) -> str:
     job_id = int(item["id"])
     url = str(item.get("url") or "")
@@ -196,22 +269,25 @@ def process(env: dict, item: dict) -> str:
         if error or not video:
             mark({"status": "failed", "error": error or "download_failed"})
             return error or "download_failed"
-        try:
-            with open(video, "rb") as handle:
-                body = handle.read()
-            upload_url = _rubika(token, "requestSendFile", {"type": "Video"}).get("upload_url")
-            file_id = _upload(str(upload_url), body, "video.mp4")
-        except Exception as exc:  # nothing was posted yet, so the member may retry
-            mark({"status": "failed", "error": "upload_failed"})
-            return "upload_failed:" + type(exc).__name__
-    if not mark({"status": "sending"}).get("updated"):
-        return "job_no_longer_running"  # expired meanwhile: never post for an expired job
-    try:
-        _rubika(token, "sendFile", {"chat_id": item["chat_id"], "file_id": file_id, "reply_to_message_id": item["reply_mid"]})
-    except Exception as exc:  # the post may or may not exist: never retry automatically
-        mark({"status": "uncertain"})
-        return "send_uncertain:" + type(exc).__name__
-    payload = {"status": "done", "file_id": file_id}
+        if os.path.getsize(video) > max_bytes(env):
+            return send_link(env, item, video, mark)
+        state = {"sending": False, "gone": False, "file_id": None}
+        small = None
+        # Ladder: send, retry, compressed copy, compressed retry, then a temporary MEGA link.
+        for stage in ("original", "original", "compressed", "compressed"):
+            path = video
+            if stage == "compressed":
+                small = small or compress_video(video, workdir)
+                if not small:
+                    break
+                path = small
+            if try_send(env, item, token, path, mark, state):
+                break
+            if state["gone"]:
+                return "job_no_longer_running"
+        if state["file_id"] is None:
+            return send_link(env, item, video, mark, sending=state["sending"], reason="send_failed")
+    payload = {"status": "done", "file_id": state["file_id"]}
     key = resolved_key(url, video_id)
     if key:
         payload["resolved_key"] = key
