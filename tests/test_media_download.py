@@ -64,7 +64,7 @@ class ProcessTest(unittest.TestCase):
         return path
 
     def test_success(self):
-        def fake_download(url, workdir, env):
+        def fake_download(url, workdir, env, quality=480):
             return self._download_ok(workdir), "ABCDE12345", ""
         rubika = mock.Mock(side_effect=[{"upload_url": "https://up"}, {"message_id": "x"}])
         with mock.patch.object(md, "download", fake_download), mock.patch.object(md, "_rubika", rubika):
@@ -87,7 +87,7 @@ class ProcessTest(unittest.TestCase):
         self.assertEqual(self.rec.marks, [{"id": 7, "status": "failed", "error": "login_required"}])
 
     def test_upload_failure_is_retryable_failure(self):
-        def fake_download(url, workdir, env):
+        def fake_download(url, workdir, env, quality=480):
             return self._download_ok(workdir), None, ""
         with mock.patch.object(md, "download", fake_download), mock.patch.object(md, "_rubika", side_effect=RuntimeError("x")):
             self.assertTrue(md.process(ENV, ITEM).startswith("upload_failed"))
@@ -95,7 +95,7 @@ class ProcessTest(unittest.TestCase):
 
     def test_expired_job_is_not_posted(self):
         self.rec.sending_ok = False
-        def fake_download(url, workdir, env):
+        def fake_download(url, workdir, env, quality=480):
             return self._download_ok(workdir), None, ""
         rubika = mock.Mock(return_value={"upload_url": "https://up"})
         with mock.patch.object(md, "download", fake_download), mock.patch.object(md, "_rubika", rubika):
@@ -103,7 +103,7 @@ class ProcessTest(unittest.TestCase):
         self.assertEqual(rubika.call_count, 1)  # only requestSendFile, never sendFile
 
     def test_send_failure_is_uncertain_not_retried(self):
-        def fake_download(url, workdir, env):
+        def fake_download(url, workdir, env, quality=480):
             return self._download_ok(workdir), None, ""
         rubika = mock.Mock(side_effect=[{"upload_url": "https://up"}, RuntimeError("timeout")])
         with mock.patch.object(md, "download", fake_download), mock.patch.object(md, "_rubika", rubika):

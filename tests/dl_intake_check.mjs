@@ -152,7 +152,7 @@ const jobs = (env) => env.DB.db.prepare("SELECT * FROM dl_jobs ORDER BY id").all
 {
   const env = await fresh(); await on(env);
   const cases = [
-    ["/ https://example.com/video/1", /فقط لینک اینستاگرام/],
+    ["/ https://example.com/video/1", /❌ فقط لینک اینستاگرام، تیک‌تاک و یوتیوب پشتیبانی می‌شود\./],
     ["/ https://www.instagram.com/stories/user/123456/", /استوری/],
     ["/ " + "https://www.instagram.com/reel/AAAAA11111/ https://www.instagram.com/reel/BBBBB22222/", /فقط یک لینک/],
   ];
@@ -206,11 +206,53 @@ const jobs = (env) => env.DB.db.prepare("SELECT * FROM dl_jobs ORDER BY id").all
 {
   const env = await fresh(); await on(env);
   const out = await runDlOwnerCommand(env, { action: "status" });
-  assert.match(out, /روشن/); assert.match(out, /۴۰/);
+  assert.match(out, /روشن/); assert.match(out, /۴۰/); assert.match(out, /یوتیوب هر ۳۰ دقیقه یک بار/);
 }
 // 19. Kill switch.
 {
   const env = await fresh({ RUBIKA_DL_INTAKE: "off" }); await on(env);
   assert.equal(await send(env, ev(IG("KILL123456"))), false); assert.equal(calls.length, 0);
+}
+// 20. YouTube quality is part of the stored job/cache key.
+{
+  const env = await fresh(); await on(env);
+  const yt = "/ https://www.youtube.com/watch?v=abcdefghijk 720";
+  await send(env, ev(yt, "u0YTKEY"));
+  assert.equal(jobs(env).length, 1);
+  assert.equal(jobs(env)[0].platform, "youtube");
+  assert.equal(jobs(env)[0].key, "yt:abcdefghijk:720");
+  env.DB.db.prepare("INSERT INTO dl_cache(key,file_id,created_at) VALUES(?,?,?)").run("yt:abcdefghijk:720", "ytfid", 1);
+  await send(env, ev(yt, "u0YTCACHE"));
+  assert.equal(rubika("sendFile").at(-1).body.file_id, "ytfid");
+  assert.equal(jobs(env).length, 1);
+}
+// 21. YouTube has its own 30-minute member counter; Instagram remains independently available.
+{
+  const env = await fresh(); await on(env);
+  await send(env, ev("/ https://www.youtube.com/watch?v=abcdefghijk 480", "u0A"));
+  assert.equal(env.DB.db.prepare("SELECT last_at FROM dl_members WHERE user_guid='yt|u0A'").get().last_at > 0, true);
+  await send(env, ev("/ https://www.youtube.com/watch?v=lmnopqrstuv 360", "u0A"));
+  assert.equal(jobs(env).length, 1);
+  assert.match(texts().pop(), /۳۰ دقیقهٔ دیگر/);
+  await send(env, ev(IG("ABCDE12345"), "u0A"));
+  assert.equal(jobs(env).length, 2);
+  assert.equal(jobs(env)[1].platform, "instagram");
+  assert.ok(env.DB.db.prepare("SELECT 1 FROM dl_members WHERE user_guid='u0A'").get());
+}
+// 22. Owner is exempt from the YouTube counter.
+{
+  const env = await fresh(); await on(env);
+  await send(env, ev("/ https://www.youtube.com/watch?v=abcdefghijk 360", OWNER));
+  await send(env, ev("/ https://www.youtube.com/watch?v=lmnopqrstuv 720", OWNER));
+  assert.equal(jobs(env).length, 2);
+  assert.equal(env.DB.db.prepare("SELECT COUNT(*) c FROM dl_members WHERE user_guid='yt|" + OWNER + "'").get().c, 0);
+}
+// 23. Invalid YouTube quality is explained and never queued.
+{
+  const env = await fresh(); await on(env);
+  await send(env, ev("/ https://www.youtube.com/watch?v=abcdefghijk 1080", "u0BADQ"));
+  assert.match(texts().pop(), /کیفیت یوتیوب فقط می‌تواند ۳۶۰، ۴۸۰ یا ۷۲۰ باشد/);
+  assert.equal(jobs(env).length, 0);
+  assert.equal(env.DB.db.prepare("SELECT COUNT(*) c FROM dl_members").get().c, 0);
 }
 console.log("dl_intake: all checks passed");

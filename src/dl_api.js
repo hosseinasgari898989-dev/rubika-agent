@@ -81,9 +81,9 @@ export async function handleDlApi(request, env) {
     }
     if (status === "failed") {
       const code = /^[a-z_]{1,40}$/.test(String(body.error || "")) ? String(body.error) : "download_failed";
-      const row = await env.DB.prepare("UPDATE dl_jobs SET status = 'failed', error = ?, done_at = ? WHERE id = ? AND status = 'running' RETURNING chat_id, status_mid, sender").bind(code, now, id).first();
+      const row = await env.DB.prepare("UPDATE dl_jobs SET status = 'failed', error = ?, done_at = ? WHERE id = ? AND status = 'running' RETURNING chat_id, status_mid, sender, platform").bind(code, now, id).first();
       if (!row) return json({ ok: true, updated: false });
-      await env.DB.prepare("UPDATE dl_members SET last_at = 0 WHERE user_guid = ?").bind(row.sender).run(); // nothing was posted: the member may retry
+      await env.DB.prepare("UPDATE dl_members SET last_at = 0 WHERE user_guid = ?").bind(row.platform === "youtube" ? "yt|" + row.sender : row.sender).run(); // nothing was posted: the member may retry
       await editStatus(env, row, FAIL_TEXT[code] || FAIL_DEFAULT);
       return json({ ok: true, updated: true });
     }

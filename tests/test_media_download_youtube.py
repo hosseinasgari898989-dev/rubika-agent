@@ -1,5 +1,6 @@
 import sys
 import unittest
+from unittest import mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -15,6 +16,32 @@ class YoutubeTests(unittest.TestCase):
         self.assertFalse(md.is_youtube("https://www.tiktok.com/@a/video/1234567890"))
         self.assertEqual(md.resolved_key("https://youtu.be/abcdefghijk", "abcdefghijk"), "yt:abcdefghijk")
         self.assertEqual(md.resolved_key("https://www.instagram.com/reel/abcdefg/", "abcdefg"), "ig:abcdefg")
+
+    def test_quality_helpers(self):
+        self.assertEqual(md.yt_quality({"key": "yt:abcdefghijk:720"}), 720)
+        self.assertEqual(md.yt_quality({"key": "yt:abcdefghijk:360"}), 360)
+        self.assertEqual(md.yt_quality({"key": "yt:abcdefghijk"}), 480)
+        self.assertEqual(md.yt_quality({"key": "yt:abcdefghijk:1080"}), 480)
+        self.assertEqual(md.yt_quality({}), 480)
+        self.assertIn("[height<=360]", md.yt_format(360))
+
+    def test_process_fallback_ladder(self):
+        env = {"AGENT_API_BASE_URL": "https://w.example", "AGENT_API_TOKEN": "t" * 40, "RUBIKA_TOKEN": "r" * 32}
+        url = "https://www.youtube.com/watch?v=abcdefghijk"
+        for start, expected in ((720, [720, 480]), (480, [480, 360]), (360, [360])):
+            with self.subTest(start=start):
+                calls = []
+
+                def too_large(download_url, workdir, download_env, quality=480):
+                    calls.append(quality)
+                    return None, None, "too_large"
+
+                item = {"id": 91, "key": "yt:abcdefghijk:" + str(start), "url": url, "chat_id": "g0X", "reply_mid": "m1"}
+                with mock.patch.object(md, "_api", return_value={"ok": True, "updated": True}) as api:
+                    with mock.patch.object(md, "download", side_effect=too_large):
+                        self.assertEqual(md.process(env, item), "too_large")
+                self.assertEqual(calls, expected)
+                self.assertEqual(api.call_args_list[-1].args[1:], ("/api/dl/mark", {"id": 91, "status": "failed", "error": "too_large"}))
 
 
 if __name__ == "__main__":
