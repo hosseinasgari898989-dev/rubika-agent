@@ -2,6 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { handleSongGroup, ensureSongTables, parseSongOwnerCommand, runSongOwnerCommand, dispatchSongWorkflow, resetSongTablesForTests } from "../src/song_intake.js";
 import { parseSongRequest } from "../src/song_links.js";
 import { ensureDlTables, resetDlTablesFlagForTests } from "../src/dl_intake.js";
+import { parseYesNo } from "../src/dl_links.js";
 
 let n = 0, bad = 0;
 const ok = (c, m) => { n++; if (!c) { bad++; console.log("FAIL:", m); } };
@@ -29,10 +30,11 @@ function setup(extra = {}, { enabled = true } = {}) {
     const body = init && init.body ? JSON.parse(init.body) : null;
     if (String(url).startsWith("https://botapi.rubika.ir/v3/TESTTOKEN/")) {
       const method = String(url).split("/").pop();
-      const c = { kind: "rb", method, body };
-      calls.push(c);
       const fail = method === "sendFile" && body && body.file_id === "STALE";
-      return new Response(JSON.stringify({ status: fail ? "INVALID" : "OK", data: { message_id: "s" + (++midSeq) } }), { status: 200 });
+      const responseMessageId = "s" + (++midSeq);
+      const c = { kind: "rb", method, body, responseMessageId };
+      calls.push(c);
+      return new Response(JSON.stringify({ status: fail ? "INVALID" : "OK", data: { message_id: responseMessageId } }), { status: 200 });
     }
     if (new URL(String(url)).hostname === "api.github.com") {
       calls.push({ kind: "gh", url: String(url), init, body });
@@ -79,6 +81,9 @@ for (const t of ["hello", "/ " + IG1, "///", "", "/آهنگ روشن"]) ok((awai
 ok(calls.length === 0, "non-song events produce no calls");
 
 // ---- parse helpers
+ok(parseYesNo("بله") === true && parseYesNo("آره") === true && parseYesNo("yes") === true, "yes parser true forms");
+ok(parseYesNo("نه") === false && parseYesNo("خیر") === false && parseYesNo("no") === false, "yes parser false forms");
+ok(parseYesNo("بله ممنون") === null && parseYesNo("") === null, "yes parser rejects non-exact answers");
 ok(JSON.stringify(parseSongOwnerCommand("/آهنگ روشن")) === '{"action":"on"}', "cmd on fa");
 ok(parseSongOwnerCommand("/آهنگ خاموش").action === "off", "cmd off fa");
 ok(parseSongOwnerCommand("/آهنگ وضعیت").action === "status", "cmd status fa");
@@ -288,25 +293,70 @@ ok(jobs().length === 4 && jobs().filter((j) => j.status === "queued").length ===
 
  // ---- song link with companion video
 const dlJobs = () => rows("SELECT * FROM dl_jobs ORDER BY id");
-const enableDownloaderForSongTest = async () => {
+const prepareDownloaderTablesForSongTest = async () => {
   resetDlTablesFlagForTests();
   await ensureDlTables(env);
+};
+const enableDownloaderForSongTest = async () => {
+  await prepareDownloaderTablesForSongTest();
   h.db.prepare("INSERT OR REPLACE INTO panel_state(key,value,updated_at) VALUES('dl_enabled','true',datetime('now'))").run();
 };
-const noVideoMessage = () => !rbc("sendMessage").some((c) => String(c.body.text || "").includes("ویدیو"));
+const noVideoMessage = () => !rbc("sendMessage").some((c) => {
+  const text = String(c.body.text || "");
+  return text.includes("ویدیو") && !text.startsWith("🎬 ویدیوی این لینک هم فرستاده شود؟");
+});
 
-// Instagram link: one song job and one downloader job share the same URL and message identity;
-// the song has already consumed the member cooldown, so the downloader must not charge again.
+// Instagram link asks first. A yes reply reuses that question as the song status and creates a silent companion video job.
 setup();
 await enableDownloaderForSongTest();
 const linkedInstagram = ev({ mid: "song-video-ig", text: "// " + IG1, sender: "u1" });
 await send(linkedInstagram);
+const linkedQuestion = rbc("sendMessage")[0];
+const linkedAskMid = linkedQuestion.responseMessageId;
+ok(jobs().length === 0 && dlJobs().length === 0 && ghc().length === 0, "Instagram link asks first and queues nothing before answer");
+ok(linkedQuestion.body.text.startsWith("🎬") && linkedQuestion.body.reply_to_message_id === linkedInstagram.mid, "video question replies to source link");
+const linkedAnswer = ev({ text: "بله", sender: "u1", replyTo: linkedAskMid });
+ok(await send(linkedAnswer), "yes reply consumes song video question");
 let DJ = dlJobs();
 J = jobs();
-ok(J.length === 1 && DJ.length === 1, "Instagram song link creates one song job and one video job");
-ok(J[0].url === DJ[0].canonical && J[0].reply_mid === DJ[0].reply_mid && J[0].sender === DJ[0].sender, "song and video jobs share canonical URL, reply_mid and sender");
+ok(J.length === 1 && DJ.length === 1, "yes creates one song job and one downloader job");
+ok(J[0].url === DJ[0].canonical && J[0].reply_mid === linkedInstagram.mid && J[0].sender === DJ[0].sender, "song and downloader jobs retain source link identity");
+ok(J[0].status_mid === linkedAskMid && DJ[0].status_mid === null, "question becomes song status; video job has no separate status");
 ok(rows("SELECT * FROM dl_members WHERE user_guid='u1'").length === 0, "Instagram companion video does not touch dl_members counter");
+ok(rbc("sendMessage").length === 1 && rbc("editMessageText").some(c => c.body.message_id === linkedAskMid), "song progress edits existing question, no extra sendMessage");
+ok(rbc("deleteMessage").some(c => c.body.message_id === linkedAnswer.mid), "member answer is deleted");
 ok(ghc().length === 2 && ghc().some((c) => c.url.endsWith("/song-download.yml/dispatches")) && ghc().some((c) => c.url.endsWith("/media-download.yml/dispatches")), "song and downloader workflows both dispatched");
+
+// A no reply choice queues only the song and still deletes the answer.
+setup();
+await enableDownloaderForSongTest();
+const noVideoLink = ev({ text: "// " + IG2, sender: "u_no_video" });
+await send(noVideoLink);
+const noVideoAskMid = rbc("sendMessage")[0].responseMessageId;
+const noVideoAnswer = ev({ text: "نه", sender: "u_no_video", replyTo: noVideoAskMid });
+ok(await send(noVideoAnswer), "no reply consumes question");
+ok(jobs().length === 1 && dlJobs().length === 0 && ghc().length === 1, "no creates song job only");
+ok(jobs()[0].status_mid === noVideoAskMid && rbc("sendMessage").length === 1, "no choice reuses question as status without second message");
+ok(rbc("deleteMessage").some(c => c.body.message_id === noVideoAnswer.mid), "no answer message is deleted");
+
+// Interference: another sender, a different reply target, and an expired answer are ignored.
+setup();
+await enableDownloaderForSongTest();
+const interferenceLink = ev({ text: "// " + IG3, sender: "u_asker" });
+await send(interferenceLink);
+const interferenceAskMid = rbc("sendMessage")[0].responseMessageId;
+const strangerAnswer = ev({ text: "بله", sender: "u_stranger", replyTo: interferenceAskMid });
+ok(await send(strangerAnswer) === false, "another sender replying to question is ignored");
+const wrongTargetAnswer = ev({ text: "نه", sender: "u_asker", replyTo: "different-message" });
+ok(await send(wrongTargetAnswer) === false, "asker replying to another message is ignored");
+ok(h.db.prepare("SELECT COUNT(*) AS c FROM dl_pending").get().c === 1 && jobs().length === 0, "interference leaves pending row untouched");
+h.db.prepare("UPDATE dl_pending SET created_at=? WHERE sender='u_asker'").run(Date.now() - 3 * 60 * 1000 - 1);
+const lateAnswer = ev({ text: "بله", sender: "u_asker", replyTo: interferenceAskMid });
+ok(await send(lateAnswer) === false && jobs().length === 0, "answer after three minutes is ignored");
+setup();
+await prepareDownloaderTablesForSongTest();
+ok(await send(ev({ text: "نه", sender: "u_no_pending" })) === false, "plain no without pending question is ignored");
+ok(dlJobs().length === 0 && rows("SELECT COUNT(*) AS c FROM dl_pending")[0].c === 0, "plain no without pending question creates no downloader rows");
 
 // Downloader disabled: song still works; downloader contributes no job and no extra message.
 setup();
@@ -314,6 +364,7 @@ await enableDownloaderForSongTest();
 h.db.prepare("UPDATE panel_state SET value='false' WHERE key='dl_enabled'").run();
 await send(ev({ text: "// " + IG1, sender: "u1" }));
 ok(jobs().length === 1 && dlJobs().length === 0 && ghc().length === 1, "dl_enabled=false keeps song but creates no video job");
+ok(!rbc("sendMessage").some(c => String(c.body.text || "").startsWith("🎬")), "disabled downloader asks no video question");
 ok(rbc("sendMessage").length === 1 && rbc("sendMessage")[0].body.text === "🎵 جستجوی آهنگ…" && noVideoMessage(), "disabled downloader sends no extra message");
 
 // Global bot pause: song intake itself refuses, and no downloader message/job is added.
@@ -331,6 +382,7 @@ await enableDownloaderForSongTest();
 h.db.prepare("INSERT INTO song_members(user_guid,last_at) VALUES('u1',?)").run(Date.now());
 await send(ev({ text: "// " + IG1, sender: "u1" }));
 ok(jobs().length === 0 && dlJobs().length === 0 && ghc().length === 0, "song cooldown refusal creates no video job");
+ok(!rbc("sendMessage").some(c => String(c.body.text || "").startsWith("🎬")), "song cooldown asks no video question");
 
 setup({ RUBIKA_SONG_DAILY_CAP: "1" });
 await ensureSongTables(env);
@@ -350,6 +402,7 @@ setup({}, { enabled: false });
 await enableDownloaderForSongTest();
 await send(ev({ text: "// " + IG1, sender: "u1" }));
 ok(jobs().length === 0 && dlJobs().length === 0 && ghc().length === 0, "disabled song intake creates no video job");
+ok(!rbc("sendMessage").some(c => String(c.body.text || "").startsWith("🎬")), "disabled song intake asks no video question");
 
 // Reply-to voice and video file requests are file mode, never link mode.
 for (const [kind, messageId, fileId, fileName] of [
@@ -370,6 +423,9 @@ setup();
 await enableDownloaderForSongTest();
 const allowedYoutube = ev({ text: "// " + YT_LINK, sender: "yt-allowed" });
 await send(allowedYoutube);
+const ytAskMid = rbc("sendMessage")[0].responseMessageId;
+ok(jobs().length === 0 && dlJobs().length === 0, "YouTube song request waits for video answer");
+await send(ev({ text: "بله", sender: "yt-allowed", replyTo: ytAskMid }));
 DJ = dlJobs();
 J = jobs();
 ok(J.length === 1 && DJ.length === 1 && J[0].url === DJ[0].canonical && DJ[0].key === "yt:abcdefghijk:480", "YouTube song link creates the matching quality-480 video job");
@@ -381,6 +437,7 @@ const ytLastAt = Date.now();
 h.db.prepare("INSERT INTO dl_members(user_guid,last_at) VALUES('yt|yt-cooldown',?)").run(ytLastAt);
 await send(ev({ text: "// " + YT_LINK, sender: "yt-cooldown" }));
 ok(jobs().length === 1 && dlJobs().length === 0 && ghc().length === 1, "YouTube cooldown does not block the song or enqueue video");
+ok(!rbc("sendMessage").some(c => String(c.body.text || "").startsWith("🎬")), "YouTube cooldown asks no video question");
 ok(rbc("sendMessage").length === 1 && rbc("sendMessage")[0].body.text === "🎵 جستجوی آهنگ…" && noVideoMessage(), "YouTube cooldown sends no extra downloader message");
 ok(rows("SELECT last_at FROM dl_members WHERE user_guid='yt|yt-cooldown'")[0].last_at === ytLastAt, "YouTube cooldown leaves its counter untouched");
 
@@ -393,9 +450,12 @@ h.db.prepare("INSERT INTO song_cache VALUES(?,?,?,?)").run(cachedSongKey, "CACHE
 h.db.prepare("INSERT INTO dl_cache(key,file_id,created_at) VALUES(?,?,?)").run("ig:AAA111", "CACHED_VIDEO", Date.now());
 const cachedEvent = ev({ mid: "song-video-cache", text: "// " + IG1, sender: "u1" });
 await send(cachedEvent);
+const cachedAskMid = rbc("sendMessage")[0].responseMessageId;
+await send(ev({ text: "بله", sender: "u1", replyTo: cachedAskMid }));
 const cachedSends = rbc("sendFile");
 ok(cachedSends.length === 2 && cachedSends[0].body.file_id === "CACHED_SONG" && cachedSends[1].body.file_id === "CACHED_VIDEO", "song and cached video are both resent on song cache hit");
 ok(jobs().length === 0 && dlJobs().length === 0 && ghc().length === 0, "combined cache hits create no jobs or workflow dispatches");
+ok(rbc("deleteMessage").some(c => c.body.message_id === cachedAskMid), "song cache hit deletes reused question status");
 
 // A thrown downloader-side database error is isolated from the successful song request.
 setup();
@@ -408,7 +468,10 @@ env.DB = {
     return originalPrepare(sql);
   },
 };
-await send(ev({ text: "// " + IG1, sender: "u1" }));
+const isolatedLink = ev({ text: "// " + IG1, sender: "u1" });
+await send(isolatedLink);
+const isolatedAskMid = rbc("sendMessage")[0].responseMessageId;
+await send(ev({ text: "بله", sender: "u1", replyTo: isolatedAskMid }));
 ok(jobs().length === 1 && jobs()[0].status === "queued" && ghc().length === 1, "downloader throw does not break the song job or dispatch");
 ok(dlJobs().length === 0 && rbc("sendMessage").length === 1 && noVideoMessage(), "downloader throw creates no video job or extra message");
 

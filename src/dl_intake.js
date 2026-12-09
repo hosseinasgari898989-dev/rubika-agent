@@ -2,13 +2,14 @@
 // validates it, applies the gates and limits, answers from the file_id cache at zero cost, or creates a job,
 // replies with a status message and dispatches the GitHub Actions workflow media-download.yml (step 3 builds it).
 // Only tiny operational rows live in D1 (jobs, cache of Rubika file_ids, per-member limit). No media is stored.
-import { parseDownloadRequest } from "./dl_links.js";
+import { parseDownloadRequest, parseQualityAnswer } from "./dl_links.js";
 
 const RUBIKA_API = "https://botapi.rubika.ir/v3";
 const DEFAULT_GROUP = "g0HOrsP0541eac40b98b1ac48a542eac";
 const WORKFLOW = "media-download.yml";
 const LIMIT_MS = 10 * 60 * 1000;
 const YT_LIMIT_MS = 30 * 60 * 1000;
+const PENDING_MS = 3 * 60 * 1000;
 const WINDOW_MS = 30 * 60 * 1000;
 const MAX_ACTIVE = 3;
 const DEFAULT_DAILY_CAP = 40;
@@ -37,7 +38,7 @@ function safeEqual(a, b) {
 }
 
 // Never throws: returns { ok, data }.
-async function rb(env, method, payload) {
+export async function rb(env, method, payload) {
   try {
     const res = await fetch(RUBIKA_API + "/" + env.RUBIKA_TOKEN + "/" + method, {
       method: "POST", headers: { "content-type": "application/json" },
@@ -56,6 +57,7 @@ export async function ensureDlTables(env) {
     env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_dl_jobs_status ON dl_jobs(status, created_at)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS dl_cache (key TEXT PRIMARY KEY, file_id TEXT NOT NULL, created_at INTEGER NOT NULL)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS dl_members (user_guid TEXT PRIMARY KEY, last_at INTEGER NOT NULL)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS dl_pending (chat_id TEXT NOT NULL, sender TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'quality', key TEXT NOT NULL, platform TEXT, canonical TEXT NOT NULL, needs_resolve INTEGER NOT NULL DEFAULT 0, req_mid TEXT NOT NULL, ask_mid TEXT, created_at INTEGER NOT NULL, PRIMARY KEY (chat_id, sender))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS art_group_msgs (chat_id TEXT NOT NULL, message_id TEXT NOT NULL, sender TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (chat_id, message_id))"),
   ]);
   tablesReady = true;
@@ -146,13 +148,16 @@ async function expireStale(env, now) {
   if (Math.random() < 0.02) {
     await env.DB.prepare("DELETE FROM dl_jobs WHERE done_at IS NOT NULL AND done_at < ?").bind(now - 7 * 24 * 3600 * 1000).run();
     await env.DB.prepare("DELETE FROM art_group_msgs WHERE created_at < ?").bind(now - KEEP_MS).run();
+    await env.DB.prepare("DELETE FROM dl_pending WHERE created_at < ?").bind(now - KEEP_MS).run();
   }
 }
 
 async function processRequest(env, ev, req, isOwner, opts = {}) {
   await ensureDlTables(env);
-  const reply = (text) => rb(env, "sendMessage", { chat_id: ev.chat, text, reply_to_message_id: ev.mid });
-  const throttled = async (bucket, text) => { if (opts.alongsideSong) return; if (await firstSeen(env, bucket)) await reply(text); };
+  const reply = (text) => (opts.statusMid
+    ? rb(env, "editMessageText", { chat_id: ev.chat, message_id: String(opts.statusMid), text })
+    : rb(env, "sendMessage", { chat_id: ev.chat, text, reply_to_message_id: ev.mid }));
+  const throttled = async (bucket, text) => { if (opts.alongsideSong) return; if (opts.statusMid || await firstSeen(env, bucket)) await reply(text); };
   const now = Date.now();
   const minute = Math.floor(now / 60000);
   // Gates (fail-closed: a D1 error throws and nothing happens).
@@ -184,7 +189,7 @@ async function processRequest(env, ev, req, isOwner, opts = {}) {
   const hit = await env.DB.prepare("SELECT file_id FROM dl_cache WHERE key = ?").bind(jobKey).first();
   if (hit) {
     const sent = await rb(env, "sendFile", { chat_id: ev.chat, file_id: hit.file_id, reply_to_message_id: ev.mid });
-    if (sent.ok) return;
+    if (sent.ok) { if (opts.statusMid) await rb(env, "deleteMessage", { chat_id: ev.chat, message_id: String(opts.statusMid) }); return; }
     await env.DB.prepare("DELETE FROM dl_cache WHERE key = ?").bind(jobKey).run(); // stale file_id: fall through to a fresh download
   }
   const dup = await env.DB.prepare("SELECT id FROM dl_jobs WHERE key = ? AND status IN ('queued','running') AND created_at > ?").bind(jobKey, now - WINDOW_MS).first();
@@ -197,8 +202,13 @@ async function processRequest(env, ev, req, isOwner, opts = {}) {
   const job = await env.DB.prepare("INSERT INTO dl_jobs (key, platform, canonical, needs_resolve, chat_id, reply_mid, sender, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'queued', ?) RETURNING id")
     .bind(jobKey, req.platform, req.canonical, req.needsResolve ? 1 : 0, ev.chat, ev.mid, ev.sender, now).first();
   if (!job) { await refund(); return; }
-  const status = await reply(opts.alongsideSong ? "🎬 ویدیو هم در حال آماده‌سازی است…" : "⏳ در حال آماده‌سازی… (چند دقیقه طول می‌کشد)");
-  const statusMid = status.ok && status.data && status.data.data && typeof status.data.data.message_id === "string" ? status.data.data.message_id : "";
+  const progressText = opts.alongsideSong ? "🎬 ویدیو هم در حال آماده‌سازی است…" : "⏳ در حال آماده‌سازی… (چند دقیقه طول می‌کشد)";
+  let statusMid = "";
+  if (opts.statusMid) { await reply(progressText); statusMid = String(opts.statusMid); }
+  else if (!opts.silentStatus) {
+    const status = await reply(progressText);
+    statusMid = status.ok && status.data && status.data.data && typeof status.data.data.message_id === "string" ? status.data.data.message_id : "";
+  }
   if (statusMid) await env.DB.prepare("UPDATE dl_jobs SET status_mid = ? WHERE id = ?").bind(statusMid, job.id).run();
   const dispatched = await dispatchDlWorkflow(env);
   if (dispatched.ok) return;
@@ -214,7 +224,55 @@ async function processRequest(env, ev, req, isOwner, opts = {}) {
 // Used by the "//" song request: sends the video of the same link, silently (no refusal messages) when the downloader is off, limited, busy or capped.
 export async function sendVideoAlongsideSong(env, ev, req, isOwner) {
   if (env.RUBIKA_DL_INTAKE === "off" || !env.DB || !env.RUBIKA_TOKEN) return;
-  await processRequest(env, ev, { ...req, ok: true, request: true }, Boolean(isOwner), { alongsideSong: true });
+  await processRequest(env, ev, { ...req, ok: true, request: true }, Boolean(isOwner), { alongsideSong: true, silentStatus: true });
+}
+
+// ---------- Questions to the member (YouTube quality, "send the video too?"). ONE message: the question is edited into the status, never a second message.
+// Only the member who triggered a question can answer it; a reply to any other message is ignored.
+export async function savePending(env, ev, kind, req, askMid) {
+  await env.DB.prepare("INSERT OR REPLACE INTO dl_pending (chat_id, sender, kind, key, platform, canonical, needs_resolve, req_mid, ask_mid, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    .bind(ev.chat, ev.sender, kind, req.key, req.platform, req.canonical, req.needsResolve ? 1 : 0, ev.mid, askMid, Date.now()).run();
+}
+
+export async function takePendingAnswer(env, ev, kind, now = Date.now()) {
+  await ensureDlTables(env);
+  const row = await env.DB.prepare("SELECT ask_mid FROM dl_pending WHERE chat_id = ? AND sender = ? AND kind = ? AND created_at > ?").bind(ev.chat, ev.sender, kind, now - PENDING_MS).first();
+  if (!row) return null;
+  if (ev.replyTo && String(ev.replyTo) !== String(row.ask_mid)) return null; // a reply to somebody else's message is not an answer
+  return env.DB.prepare("DELETE FROM dl_pending WHERE chat_id = ? AND sender = ? AND kind = ? RETURNING key, platform, canonical, needs_resolve, req_mid, ask_mid").bind(ev.chat, ev.sender, kind).first();
+}
+
+export async function sendQuestion(env, ev, text) {
+  const ask = await rb(env, "sendMessage", { chat_id: ev.chat, text, reply_to_message_id: ev.mid });
+  return ask.ok && ask.data && ask.data.data && typeof ask.data.data.message_id === "string" ? ask.data.data.message_id : "";
+}
+
+// True when a video could be downloaded for this member right now (downloader on, bot running, YouTube cooldown free).
+export async function videoPossible(env, ev, req, isOwner) {
+  await ensureDlTables(env);
+  if (env.RUBIKA_DL_INTAKE === "off" || (await getState(env, "dl_enabled")) !== "true") return false;
+  if ((await getState(env, "bot_off")) === "true" || (await getState(env, "publishing_paused")) === "true") return false;
+  if (!isOwner && req.platform === "youtube") {
+    const row = await env.DB.prepare("SELECT last_at FROM dl_members WHERE user_guid = ?").bind("yt|" + ev.sender).first();
+    if (row && Number(row.last_at) > Date.now() - YT_LIMIT_MS) return false;
+  }
+  return true;
+}
+
+async function askQuality(env, ev, req, isOwner) {
+  await ensureDlTables(env);
+  if (!(await videoPossible(env, ev, req, isOwner))) return processRequest(env, ev, { ...req, quality: 480 }, isOwner); // shows the right refusal
+  const askMid = await sendQuestion(env, ev, "🎞 کیفیت ویدیو را بنویس (فقط عدد): ۳۶۰ یا ۴۸۰ یا ۷۲۰\nروی همین پیام ریپلای کن.\n⏱ تا ۳ دقیقه فرصت داری.");
+  if (!askMid) return processRequest(env, ev, { ...req, quality: 480 }, isOwner);
+  await savePending(env, ev, "quality", req, askMid);
+}
+
+async function finishPending(env, ev, pending, quality) {
+  const ownerGuid = await getState(env, "owner_user_guid");
+  const isOwner = Boolean(ownerGuid) && safeEqual(ownerGuid, ev.sender);
+  await rb(env, "deleteMessage", { chat_id: ev.chat, message_id: ev.mid }); // the member's answer
+  const req = { request: true, ok: true, platform: pending.platform, key: pending.key, canonical: pending.canonical, needsResolve: Boolean(pending.needs_resolve), quality };
+  await processRequest(env, { ...ev, mid: pending.req_mid }, req, isOwner, { statusMid: pending.ask_mid });
 }
 
 // Returns true when the event was consumed (a downloader request or an owner command); false lets art see it.
@@ -223,7 +281,15 @@ export async function handleDlGroup(env, ctx, ev) {
   const group = env.RUBIKA_ART_GROUP_ID || DEFAULT_GROUP;
   if (ev.kind !== "text" || !ev.mid || !ev.sender || !safeEqual(ev.chat, group)) return false;
   const text = String(ev.text || "").trim();
-  if (!text.startsWith("/")) return false;
+  if (!text.startsWith("/")) {
+    const answer = parseQualityAnswer(text);
+    if (answer === null) return false;
+    await ensureDlTables(env);
+    const pending = await takePendingAnswer(env, ev, "quality");
+    if (!pending) return false;
+    ctx.waitUntil(finishPending(env, ev, pending, answer).catch(() => {}));
+    return true;
+  }
   const ownerCmd = parseDlOwnerCommand(text);
   const requestShape = text === "/" || /^\/\s/.test(text);
   if (!ownerCmd && !requestShape) return false;
@@ -244,6 +310,10 @@ export async function handleDlGroup(env, ctx, ev) {
   ctx.waitUntil(remember(env, ev).catch(() => {}));
   if (req.silent) return true;
   if (!(await firstSeen(env, "dl|" + ev.chat + "|" + ev.mid))) return true;
+  if (req.ok && req.platform === "youtube" && req.qualityDefault) {
+    ctx.waitUntil(askQuality(env, ev, req, isOwner).catch(() => {}));
+    return true;
+  }
   ctx.waitUntil(processRequest(env, ev, req, isOwner).catch(() => {}));
   return true;
 }

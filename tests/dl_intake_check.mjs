@@ -1,7 +1,9 @@
 // Node check for src/dl_intake.js with an in-memory SQLite D1 shim and a mocked fetch. Run by tests/test_dl_intake.py.
 import { DatabaseSync } from "node:sqlite";
 import assert from "node:assert/strict";
-import { handleDlGroup, parseDlOwnerCommand, runDlOwnerCommand, resetDlTablesFlagForTests } from "../src/dl_intake.js";
+import { handleDlGroup, parseDlOwnerCommand, runDlOwnerCommand, resetDlTablesFlagForTests, ensureDlTables } from "../src/dl_intake.js";
+import { parseDownloadRequest, parseQualityAnswer, parseYesNo } from "../src/dl_links.js";
+import { expirePendingQuestions } from "../src/dl_cron.js";
 
 Math.random = () => 0.99; // keep the 2% random cleanup in dl_intake.js out of the checks (it made this test flaky)
 const GROUP = "g0HOrsP0541eac40b98b1ac48a542eac";
@@ -36,6 +38,7 @@ globalThis.fetch = async (url, opts) => {
   if (isGithub(u)) return new Response(dispatchStatus === 204 ? null : "{}", { status: dispatchStatus });
   if (u.includes("/sendFile") && !sendFileOk) return new Response(JSON.stringify({ status: "ERROR" }), { status: 200 });
   counter += 1;
+  calls[calls.length - 1].responseMessageId = "sm" + counter;
   return new Response(JSON.stringify({ status: "OK", data: { message_id: "sm" + counter } }), { status: 200 });
 };
 const rubika = (m) => calls.filter((c) => c.url.includes("/" + m));
@@ -255,4 +258,217 @@ const jobs = (env) => env.DB.db.prepare("SELECT * FROM dl_jobs ORDER BY id").all
   assert.equal(jobs(env).length, 0);
   assert.equal(env.DB.db.prepare("SELECT COUNT(*) c FROM dl_members").get().c, 0);
 }
+// 24. Quality answer parser and the default-quality marker.
+{
+  for (const [value, expected] of [["720", 720], ["۷۲۰", 720], ["720p", 720], ["480", 480]]) {
+    assert.equal(parseQualityAnswer(value), expected);
+  }
+  for (const [value, expected] of [["بله", true], ["آره", true], ["yes", true], ["نه", false], ["خیر", false], ["no", false]]) {
+    assert.equal(parseYesNo(value), expected);
+  }
+  for (const value of ["بله ممنون", ""]) assert.equal(parseYesNo(value), null);
+  for (const value of ["1080", "hello", "720 please", ""]) assert.equal(parseQualityAnswer(value), null);
+  const defaultYt = parseDownloadRequest("/ https://www.youtube.com/watch?v=abcdefghijk");
+  assert.equal(defaultYt.quality, 480);
+  assert.equal(defaultYt.qualityDefault, true);
+  const chosenYt = parseDownloadRequest("/ https://www.youtube.com/watch?v=abcdefghijk 720");
+  assert.equal(chosenYt.quality, 720);
+  assert.equal(Object.hasOwn(chosenYt, "qualityDefault"), false);
+  assert.equal(Object.hasOwn(parseDownloadRequest(IG("ABCDE12345")), "qualityDefault"), false);
+  assert.equal(Object.hasOwn(parseDownloadRequest("/ https://www.tiktok.com/@some.user/video/7301234567890123456"), "qualityDefault"), false);
+}
+
+async function freshWithDlTables(extraEnv = {}) {
+  const env = await fresh(extraEnv);
+  resetDlTablesFlagForTests();
+  await ensureDlTables(env);
+  return env;
+}
+
+// 25. An unqualified YouTube link asks in the group and stores one pending request.
+{
+  const env = await freshWithDlTables(); await on(env);
+  const linkEvent = ev("/ https://www.youtube.com/watch?v=abcdefghijk", "u0ASK");
+  assert.equal(await send(env, linkEvent), true);
+  const rows = env.DB.db.prepare("SELECT * FROM dl_pending").all();
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].chat_id, GROUP);
+  assert.equal(rows[0].sender, "u0ASK");
+  assert.equal(rows[0].key, "yt:abcdefghijk");
+  assert.equal(rows[0].canonical, "https://www.youtube.com/watch?v=abcdefghijk");
+  assert.equal(rows[0].req_mid, linkEvent.mid);
+  assert.equal(rows[0].kind, "quality");
+  assert.equal(rows[0].ask_mid, rubika("sendMessage")[0].responseMessageId);
+  assert.equal(jobs(env).length, 0);
+  assert.equal(texts().length, 1);
+  assert.equal(texts()[0], "🎞 کیفیت ویدیو را بنویس (فقط عدد): ۳۶۰ یا ۴۸۰ یا ۷۲۰\nروی همین پیام ریپلای کن.\n⏱ تا ۳ دقیقه فرصت داری.");
+  assert.equal(rubika("sendMessage")[0].body.reply_to_message_id, linkEvent.mid);
+  assert.equal(github().length, 0);
+}
+
+// 26. The same sender's plain-number answer consumes the pending request, deletes both messages and queues the chosen quality.
+{
+  const env = await freshWithDlTables(); await on(env);
+  const linkEvent = ev("/ https://www.youtube.com/watch?v=abcdefghijk", "u0ANSWER");
+  await send(env, linkEvent);
+  const askMid = env.DB.db.prepare("SELECT ask_mid FROM dl_pending WHERE sender='u0ANSWER'").get().ask_mid;
+  const answerEvent = ev("720", "u0ANSWER");
+  assert.equal(await send(env, answerEvent), true);
+  const videoJobs = jobs(env);
+  assert.equal(videoJobs.length, 1);
+  assert.equal(videoJobs[0].key, "yt:abcdefghijk:720");
+  assert.equal(videoJobs[0].reply_mid, linkEvent.mid);
+  assert.equal(videoJobs[0].sender, "u0ANSWER");
+  assert.equal(videoJobs[0].status_mid, askMid);
+  assert.equal(env.DB.db.prepare("SELECT COUNT(*) AS c FROM dl_pending").get().c, 0);
+  const deleted = rubika("deleteMessage");
+  assert.equal(deleted.length, 1);
+  assert.ok(deleted.some(c => c.body.message_id === answerEvent.mid));
+  assert.equal(deleted.some(c => c.body.message_id === askMid), false);
+  assert.equal(rubika("editMessageText").length, 1);
+  assert.equal(rubika("editMessageText")[0].body.message_id, askMid);
+  assert.equal(rubika("sendMessage").length, 1, "no second status message is sent");
+  assert.equal(github().length, 1);
+}
+
+// 27. Answers from another sender, answers after three minutes and numbers without a pending request are ignored.
+{
+  const env = await freshWithDlTables(); await on(env);
+  await send(env, ev("/ https://www.youtube.com/watch?v=abcdefghijk", "u0PENDING"));
+  const askMid = env.DB.db.prepare("SELECT ask_mid FROM dl_pending WHERE sender='u0PENDING'").get().ask_mid;
+  const otherReply = ev("720", "u0OTHER"); otherReply.replyTo = askMid;
+  assert.equal(await send(env, otherReply), false);
+  assert.equal(jobs(env).length, 0);
+  assert.equal(env.DB.db.prepare("SELECT COUNT(*) AS c FROM dl_pending").get().c, 1);
+  const wrongReply = ev("480", "u0PENDING"); wrongReply.replyTo = "some-other-message";
+  assert.equal(await send(env, wrongReply), false);
+  assert.equal(env.DB.db.prepare("SELECT COUNT(*) AS c FROM dl_pending").get().c, 1);
+  const noPending = await freshWithDlTables();
+  assert.equal(await send(noPending, ev("نه", "u0NONE")), false);
+  assert.equal(jobs(noPending).length, 0);
+  assert.equal(noPending.DB.db.prepare("SELECT COUNT(*) AS c FROM dl_pending").get().c, 0);
+  assert.equal(rubika("sendMessage").length, 0);
+}
+{
+  const env = await freshWithDlTables(); await on(env);
+  await send(env, ev("/ https://www.youtube.com/watch?v=abcdefghijk", "u0EXPIRED"));
+  env.DB.db.prepare("UPDATE dl_pending SET created_at=? WHERE sender='u0EXPIRED'").run(Date.now() - 3 * 60 * 1000 - 1);
+  const askMid = env.DB.db.prepare("SELECT ask_mid FROM dl_pending WHERE sender='u0EXPIRED'").get().ask_mid;
+  const before = rubika("sendMessage").length;
+  const expiredAnswer = ev("720", "u0EXPIRED"); expiredAnswer.replyTo = askMid;
+  assert.equal(await send(env, expiredAnswer), false);
+  assert.equal(jobs(env).length, 0);
+  assert.equal(env.DB.db.prepare("SELECT COUNT(*) AS c FROM dl_pending").get().c, 1);
+  assert.equal(rubika("sendMessage").length, before);
+}
+
+// 28. Explicit YouTube quality and Instagram/TikTok links never ask a quality question.
+{
+  const env = await freshWithDlTables(); await on(env);
+  await send(env, ev("/ https://www.youtube.com/watch?v=abcdefghijk 720", "u0EXPLICIT"));
+  assert.equal(jobs(env).length, 1);
+  assert.equal(jobs(env)[0].key, "yt:abcdefghijk:720");
+  assert.equal(env.DB.db.prepare("SELECT COUNT(*) AS c FROM dl_pending").get().c, 0);
+  assert.equal(texts().some(t => t.startsWith("🎞")), false);
+
+  const other = await freshWithDlTables(); await on(other);
+  await send(other, ev(IG("ABCDE12345"), "u0IG"));
+  await send(other, ev("/ https://www.tiktok.com/@some.user/video/7301234567890123456", "u0TT"));
+  assert.equal(jobs(other).length, 2);
+  assert.equal(other.DB.db.prepare("SELECT COUNT(*) AS c FROM dl_pending").get().c, 0);
+  assert.equal(texts().some(t => t.startsWith("🎞")), false);
+}
+
+// 29. Disabled, paused and YouTube cooldown cases show the normal refusal, never the quality question.
+{
+  const disabled = await freshWithDlTables();
+  await send(disabled, ev("/ https://www.youtube.com/watch?v=abcdefghijk", "u0OFF"));
+  assert.equal(jobs(disabled).length, 0);
+  assert.equal(disabled.DB.db.prepare("SELECT COUNT(*) AS c FROM dl_pending").get().c, 0);
+  assert.match(texts().pop(), /دانلودر گروه فعلاً غیرفعال است/);
+  assert.equal(texts().some(t => t.startsWith("🎞")), false);
+
+  const paused = await freshWithDlTables(); await on(paused);
+  paused.DB.db.prepare("INSERT INTO panel_state(key,value) VALUES('bot_off','true')").run();
+  await send(paused, ev("/ https://www.youtube.com/watch?v=abcdefghijk", "u0PAUSED"));
+  assert.equal(jobs(paused).length, 0);
+  assert.equal(paused.DB.db.prepare("SELECT COUNT(*) AS c FROM dl_pending").get().c, 0);
+  assert.match(texts().pop(), /ربات فعلاً متوقف است/);
+  assert.equal(texts().some(t => t.startsWith("🎞")), false);
+
+  const cooldown = await freshWithDlTables(); await on(cooldown);
+  const lastAt = Date.now();
+  cooldown.DB.db.prepare("INSERT INTO dl_members(user_guid,last_at) VALUES('yt|u0COOLDOWN',?)").run(lastAt);
+  await send(cooldown, ev("/ https://www.youtube.com/watch?v=abcdefghijk", "u0COOLDOWN"));
+  assert.equal(jobs(cooldown).length, 0);
+  assert.equal(cooldown.DB.db.prepare("SELECT COUNT(*) AS c FROM dl_pending").get().c, 0);
+  assert.match(texts().pop(), /۳۰ دقیقهٔ دیگر/);
+  assert.equal(texts().some(t => t.startsWith("🎞")), false);
+  assert.equal(cooldown.DB.db.prepare("SELECT last_at FROM dl_members WHERE user_guid='yt|u0COOLDOWN'").get().last_at, lastAt);
+}
+
+// A refusal after the answer edits the question message and does not send a second status.
+{
+  const env = await freshWithDlTables(); await on(env);
+  await send(env, ev("/ https://www.youtube.com/watch?v=abcdefghijk", "u0LATECOOLDOWN"));
+  const askMid = env.DB.db.prepare("SELECT ask_mid FROM dl_pending WHERE sender='u0LATECOOLDOWN'").get().ask_mid;
+  env.DB.db.prepare("INSERT INTO dl_members(user_guid,last_at) VALUES('yt|u0LATECOOLDOWN',?)").run(Date.now());
+  const answer = ev("720", "u0LATECOOLDOWN"); answer.replyTo = askMid;
+  await send(env, answer);
+  assert.equal(jobs(env).length, 0);
+  assert.match(rubika("editMessageText").at(-1).body.text, /۳۰ دقیقهٔ دیگر/);
+  assert.equal(rubika("editMessageText").at(-1).body.message_id, askMid);
+  assert.equal(rubika("sendMessage").length, 1);
+  assert.equal(rubika("deleteMessage").some(c => c.body.message_id === askMid), false);
+}
+
+// A downloader cache hit sends the cached file and deletes the reused question.
+{
+  const env = await freshWithDlTables(); await on(env);
+  env.DB.db.prepare("INSERT INTO dl_cache(key,file_id,created_at) VALUES('yt:abcdefghijk:480','cached-video',?)").run(Date.now());
+  await send(env, ev("/ https://www.youtube.com/watch?v=abcdefghijk", "u0CACHED"));
+  const askMid = env.DB.db.prepare("SELECT ask_mid FROM dl_pending WHERE sender='u0CACHED'").get().ask_mid;
+  const answer = ev("480", "u0CACHED"); answer.replyTo = askMid;
+  await send(env, answer);
+  assert.equal(jobs(env).length, 0);
+  assert.equal(rubika("sendFile").at(-1).body.file_id, "cached-video");
+  assert.ok(rubika("deleteMessage").some(c => c.body.message_id === askMid));
+  assert.equal(rubika("sendMessage").length, 1);
+}
+
+// Scheduled expiry edits old questions and retains fresh pending rows.
+{
+  const env = await freshWithDlTables();
+  await ensureDlTables(env);
+  const now = Date.now();
+  env.DB.db.prepare("INSERT INTO dl_pending(chat_id,sender,kind,key,platform,canonical,req_mid,ask_mid,created_at) VALUES(?,?,?,?,?,?,?,?,?)")
+    .run(GROUP, "u0OLD1", "quality", "yt:old", "youtube", "https://youtu.be/old", "req1", "old-question-1", now - 3 * 60 * 1000 - 6000);
+  env.DB.db.prepare("INSERT INTO dl_pending(chat_id,sender,kind,key,platform,canonical,req_mid,ask_mid,created_at) VALUES(?,?,?,?,?,?,?,?,?)")
+    .run(GROUP, "u0OLD2", "songvideo", "ig:old", "instagram", "https://instagram.com/old", "req2", "old-question-2", now - 3 * 60 * 1000 - 6000);
+  env.DB.db.prepare("INSERT INTO dl_pending(chat_id,sender,kind,key,platform,canonical,req_mid,ask_mid,created_at) VALUES(?,?,?,?,?,?,?,?,?)")
+    .run(GROUP, "u0FRESH", "quality", "yt:fresh", "youtube", "https://youtu.be/fresh", "req3", "fresh-question", now - 3 * 60 * 1000 + 1000);
+  assert.equal(await expirePendingQuestions(env, now), 2);
+  assert.equal(env.DB.db.prepare("SELECT COUNT(*) AS c FROM dl_pending").get().c, 1);
+  assert.equal(env.DB.db.prepare("SELECT ask_mid FROM dl_pending").get().ask_mid, "fresh-question");
+  const edited = rubika("editMessageText").map(c => c.body.message_id);
+  assert.ok(edited.includes("old-question-1") && edited.includes("old-question-2"));
+  assert.equal(edited.includes("fresh-question"), false);
+}
+
+// 30. A second unqualified YouTube link from the same member replaces the pending row.
+{
+  const env = await freshWithDlTables(); await on(env);
+  const first = ev("/ https://www.youtube.com/watch?v=abcdefghijk", "u0REPLACE");
+  const second = ev("/ https://www.youtube.com/watch?v=lmnopqrstuv", "u0REPLACE");
+  await send(env, first);
+  await send(env, second);
+  const rows = env.DB.db.prepare("SELECT * FROM dl_pending").all();
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].key, "yt:lmnopqrstuv");
+  assert.equal(rows[0].canonical, "https://www.youtube.com/watch?v=lmnopqrstuv");
+  assert.equal(rows[0].req_mid, second.mid);
+  assert.equal(jobs(env).length, 0);
+  assert.equal(texts().filter(t => t.startsWith("🎞")).length, 2);
+}
+
 console.log("dl_intake: all checks passed");

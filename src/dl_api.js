@@ -37,7 +37,9 @@ async function rb(env, method, payload) {
     return { ok: res.ok && data && data.status === "OK", data };
   } catch { return { ok: false, data: null }; }
 }
-const editStatus = (env, row, text) => (row && row.status_mid ? rb(env, "editMessageText", { chat_id: row.chat_id, message_id: row.status_mid, text }) : null);
+const editStatus = (env, row, text) => (row && row.status_mid
+  ? rb(env, "editMessageText", { chat_id: row.chat_id, message_id: row.status_mid, text })
+  : row && row.reply_mid ? rb(env, "sendMessage", { chat_id: row.chat_id, text, reply_to_message_id: row.reply_mid }) : null); // a job without its own status message answers with one reply
 
 export async function handleDlApi(request, env) {
   const url = new URL(request.url);
@@ -50,7 +52,7 @@ export async function handleDlApi(request, env) {
   const now = Date.now();
   if (url.pathname === "/api/dl/next") {
     // A job stuck in "sending" (the runner died after posting started) becomes "uncertain": never re-sent automatically.
-    const stuck = (await env.DB.prepare("UPDATE dl_jobs SET status = 'uncertain', done_at = ? WHERE status = 'sending' AND claimed_at < ? RETURNING chat_id, status_mid")
+    const stuck = (await env.DB.prepare("UPDATE dl_jobs SET status = 'uncertain', done_at = ? WHERE status = 'sending' AND claimed_at < ? RETURNING chat_id, status_mid, reply_mid")
       .bind(now, now - WINDOW_MS).all()).results || [];
     for (const row of stuck.slice(0, 3)) await editStatus(env, row, UNCERTAIN_TEXT);
     const row = await env.DB.prepare("UPDATE dl_jobs SET status = 'running', claimed_at = ?, tries = tries + 1 WHERE id = (SELECT id FROM dl_jobs WHERE status = 'queued' AND created_at > ? ORDER BY id LIMIT 1) AND status = 'queued' RETURNING id, key, platform, canonical, needs_resolve, chat_id, reply_mid")
@@ -81,13 +83,13 @@ export async function handleDlApi(request, env) {
     }
     if (status === "failed") {
       const code = /^[a-z_]{1,40}$/.test(String(body.error || "")) ? String(body.error) : "download_failed";
-      const row = await env.DB.prepare("UPDATE dl_jobs SET status = 'failed', error = ?, done_at = ? WHERE id = ? AND status = 'running' RETURNING chat_id, status_mid, sender, platform").bind(code, now, id).first();
+      const row = await env.DB.prepare("UPDATE dl_jobs SET status = 'failed', error = ?, done_at = ? WHERE id = ? AND status = 'running' RETURNING chat_id, status_mid, sender, platform, reply_mid").bind(code, now, id).first();
       if (!row) return json({ ok: true, updated: false });
       await env.DB.prepare("UPDATE dl_members SET last_at = 0 WHERE user_guid = ?").bind(row.platform === "youtube" ? "yt|" + row.sender : row.sender).run(); // nothing was posted: the member may retry
       await editStatus(env, row, FAIL_TEXT[code] || FAIL_DEFAULT);
       return json({ ok: true, updated: true });
     }
-    const row = await env.DB.prepare("UPDATE dl_jobs SET status = 'uncertain', done_at = ? WHERE id = ? AND status = 'sending' RETURNING chat_id, status_mid").bind(now, id).first();
+    const row = await env.DB.prepare("UPDATE dl_jobs SET status = 'uncertain', done_at = ? WHERE id = ? AND status = 'sending' RETURNING chat_id, status_mid, reply_mid").bind(now, id).first();
     if (row) await editStatus(env, row, UNCERTAIN_TEXT);
     return json({ ok: true, updated: Boolean(row) });
   }

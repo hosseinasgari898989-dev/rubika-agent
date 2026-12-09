@@ -1,5 +1,6 @@
 import { parseSongRequest } from "./song_links.js";
-import { sendVideoAlongsideSong } from "./dl_intake.js";
+import { sendVideoAlongsideSong, takePendingAnswer, savePending, sendQuestion, videoPossible } from "./dl_intake.js";
+import { parseYesNo } from "./dl_links.js";
 
 const DEFAULT_GROUP = "g0HOrsP0541eac40b98b1ac48a542eac";
 const MAX_FILE = 50 * 1024 * 1024;
@@ -210,13 +211,15 @@ AND NOT EXISTS (SELECT 1 FROM song_jobs WHERE key=? AND status IN ${ACTIVE})
 AND (SELECT COUNT(*) FROM song_jobs WHERE created_at >= ? AND COALESCE(error,'') != 'dispatch_failed') < ?
 RETURNING id`;
 
-async function processSongRequest(env, ev, file, req) {
+async function processSongRequest(env, ev, file, req, opts = {}) {
   const now = Date.now();
   const chat = ev.chat;
-  const send = (text, extra) => rb(env, "sendMessage", { chat_id: chat, text, reply_to_message_id: ev.mid, ...extra });
+  const send = (text, extra) => (opts.statusMid
+    ? rb(env, "editMessageText", { chat_id: chat, message_id: String(opts.statusMid), text })
+    : rb(env, "sendMessage", { chat_id: chat, text, reply_to_message_id: ev.mid, ...extra }));
   const notice = async (tag, text, perSender) => {
     const win = perSender ? 2 * MIN : 5 * MIN;
-    if (await firstSeen(env, `song|n|${tag}|${chat}|${perSender ? ev.sender : ""}|${Math.floor(now / win)}`)) await send(text);
+    if (opts.statusMid || await firstSeen(env, `song|n|${tag}|${chat}|${perSender ? ev.sender : ""}|${Math.floor(now / win)}`)) await send(text);
   };
 
   if ((await getState(env, "song_enabled")) !== "true") return notice("off", "🎵 تشخیص آهنگ فعلاً غیرفعال است.", false);
@@ -253,7 +256,7 @@ async function processSongRequest(env, ev, file, req) {
   const refuse = async (tag, text) => { await refund(); return notice(tag, text, true); };
   // The video is a bonus for link requests only (never for voice/video replies); a failure here must never break the song.
   const alsoVideo = async () => {
-    if (req.mode !== "link" || !req.ok || !req.canonical) return;
+    if (!opts.withVideo || req.mode !== "link" || !req.ok || !req.canonical) return;
     try {
       await sendVideoAlongsideSong(env, ev, { platform: req.platform, key: req.key, canonical: req.canonical, needsResolve: Boolean(req.needsResolve) }, isOwner);
     } catch { /* ignore */ }
@@ -269,7 +272,7 @@ async function processSongRequest(env, ev, file, req) {
     const c = await env.DB.prepare("SELECT file_id, caption FROM song_cache WHERE key=?").bind(job.key).first();
     if (c) {
       const r = await rb(env, "sendFile", { chat_id: chat, file_id: c.file_id, ...(c.caption ? { text: c.caption } : {}), reply_to_message_id: ev.mid });
-      if (r.ok) { await alsoVideo(); return; }
+      if (r.ok) { if (opts.statusMid) await rb(env, "deleteMessage", { chat_id: chat, message_id: String(opts.statusMid) }); await alsoVideo(); return; }
       await env.DB.prepare("DELETE FROM song_cache WHERE key=?").bind(job.key).run(); // stale file_id
     }
 
@@ -283,7 +286,7 @@ async function processSongRequest(env, ev, file, req) {
     }
 
     const st = await send("🎵 جستجوی آهنگ…");
-    const smid = st.ok && st.data && st.data.data ? st.data.data.message_id : null;
+    const smid = opts.statusMid ? String(opts.statusMid) : (st.ok && st.data && st.data.data ? st.data.data.message_id : null);
     if (smid) await env.DB.prepare("UPDATE song_jobs SET status_mid=? WHERE id=?").bind(String(smid), ins.id).run();
 
     const d = await dispatchSongWorkflow(env);
@@ -303,6 +306,28 @@ async function processSongRequest(env, ev, file, req) {
     await refund();
     throw e;
   }
+}
+
+async function askVideoOrRun(env, ev, file, req) {
+  const owner = await getState(env, "owner_user_guid");
+  const isOwner = !!owner && ctEq(ev.sender, owner);
+  const open = (await getState(env, "song_enabled")) === "true" && !truthy(await getState(env, "bot_off")) && !truthy(await getState(env, "publishing_paused"));
+  let free = true;
+  if (!isOwner) {
+    const row = await env.DB.prepare("SELECT last_at FROM song_members WHERE user_guid=?").bind(ev.sender).first();
+    free = !row || Number(row.last_at) <= Date.now() - LIMIT_MS;
+  }
+  // Song disabled / cooldown / downloader unavailable: no question, the normal song flow shows its own message.
+  if (!open || !free || !(await videoPossible(env, ev, req, isOwner))) return processSongRequest(env, ev, file, req);
+  const askMid = await sendQuestion(env, ev, "🎬 ویدیوی این لینک هم فرستاده شود؟\nروی همین پیام ریپلای کن و بنویس: بله یا نه\n⏱ تا ۳ دقیقه فرصت داری.");
+  if (!askMid) return processSongRequest(env, ev, file, req);
+  await savePending(env, ev, "songvideo", req, askMid);
+}
+
+async function finishSongQuestion(env, ev, pending, wantVideo) {
+  await rb(env, "deleteMessage", { chat_id: ev.chat, message_id: String(ev.mid) }); // the member's answer
+  const req = { request: true, mode: "link", ok: true, key: pending.key, platform: pending.platform, canonical: pending.canonical, needsResolve: Boolean(pending.needs_resolve) };
+  await processSongRequest(env, { ...ev, mid: pending.req_mid }, null, req, { statusMid: pending.ask_mid, withVideo: wantVideo });
 }
 
 export async function handleSongGroup(env, ctx, ev, file) {
@@ -332,8 +357,15 @@ export async function handleSongGroup(env, ctx, ev, file) {
     }
 
     const req = parseSongRequest(ev.text);
-    if (!req) return false;
-    if (await firstSeen(env, "song|" + ev.chat + "|" + ev.mid)) wu(processSongRequest(env, ev, file, req));
+    if (!req) {
+      const answer = parseYesNo(ev.text);
+      if (answer === null) return false;
+      const pending = await takePendingAnswer(env, ev, "songvideo");
+      if (!pending) return false;
+      wu(finishSongQuestion(env, ev, pending, answer));
+      return true;
+    }
+    if (await firstSeen(env, "song|" + ev.chat + "|" + ev.mid)) wu(req.mode === "link" && req.ok ? askVideoOrRun(env, ev, file, req) : processSongRequest(env, ev, file, req));
     return true;
   } catch {
     return false;

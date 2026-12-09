@@ -7,6 +7,7 @@ import { handleDlApi } from "./dl_api.js";
 import { handleBackupApi } from "./backup_api.js";
 import { handleSongApi } from "./song_api.js";
 import { runD1Guard } from "./d1_guard.js";
+import { expirePendingQuestions } from "./dl_cron.js";
 
 export default {
   async fetch(request, env, ctx) {
@@ -42,6 +43,8 @@ export default {
     } finally {
       const guard = runD1Guard(env).catch(() => {});
       if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(guard); else await guard;
+      const questions = expirePendingQuestions(env).catch(() => {});
+      if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(questions); else await questions;
     }
   },
 };
