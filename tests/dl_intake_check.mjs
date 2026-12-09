@@ -1,8 +1,9 @@
 // Node check for src/dl_intake.js with an in-memory SQLite D1 shim and a mocked fetch. Run by tests/test_dl_intake.py.
 import { DatabaseSync } from "node:sqlite";
 import assert from "node:assert/strict";
-import { handleDlGroup, parseDlOwnerCommand, runDlOwnerCommand, resetDlTablesFlagForTests } from "../src/dl_intake.js";
-import { parseDownloadRequest, parseQualityAnswer } from "../src/dl_links.js";
+import { handleDlGroup, parseDlOwnerCommand, runDlOwnerCommand, resetDlTablesFlagForTests, ensureDlTables } from "../src/dl_intake.js";
+import { parseDownloadRequest, parseQualityAnswer, parseYesNo } from "../src/dl_links.js";
+import { expirePendingQuestions } from "../src/dl_cron.js";
 
 Math.random = () => 0.99; // keep the 2% random cleanup in dl_intake.js out of the checks (it made this test flaky)
 const GROUP = "g0HOrsP0541eac40b98b1ac48a542eac";
@@ -37,6 +38,7 @@ globalThis.fetch = async (url, opts) => {
   if (isGithub(u)) return new Response(dispatchStatus === 204 ? null : "{}", { status: dispatchStatus });
   if (u.includes("/sendFile") && !sendFileOk) return new Response(JSON.stringify({ status: "ERROR" }), { status: 200 });
   counter += 1;
+  calls[calls.length - 1].responseMessageId = "sm" + counter;
   return new Response(JSON.stringify({ status: "OK", data: { message_id: "sm" + counter } }), { status: 200 });
 };
 const rubika = (m) => calls.filter((c) => c.url.includes("/" + m));
@@ -261,6 +263,10 @@ const jobs = (env) => env.DB.db.prepare("SELECT * FROM dl_jobs ORDER BY id").all
   for (const [value, expected] of [["720", 720], ["۷۲۰", 720], ["720p", 720], ["480", 480]]) {
     assert.equal(parseQualityAnswer(value), expected);
   }
+  for (const [value, expected] of [["بله", true], ["آره", true], ["yes", true], ["نه", false], ["خیر", false], ["no", false]]) {
+    assert.equal(parseYesNo(value), expected);
+  }
+  for (const value of ["بله ممنون", ""]) assert.equal(parseYesNo(value), null);
   for (const value of ["1080", "hello", "720 please", ""]) assert.equal(parseQualityAnswer(value), null);
   const defaultYt = parseDownloadRequest("/ https://www.youtube.com/watch?v=abcdefghijk");
   assert.equal(defaultYt.quality, 480);
@@ -284,7 +290,8 @@ const jobs = (env) => env.DB.db.prepare("SELECT * FROM dl_jobs ORDER BY id").all
   assert.equal(rows[0].key, "yt:abcdefghijk");
   assert.equal(rows[0].canonical, "https://www.youtube.com/watch?v=abcdefghijk");
   assert.equal(rows[0].req_mid, linkEvent.mid);
-  assert.equal(rows[0].ask_mid, "sm1");
+  assert.equal(rows[0].kind, "quality");
+  assert.equal(rows[0].ask_mid, rubika("sendMessage")[0].responseMessageId);
   assert.equal(jobs(env).length, 0);
   assert.equal(texts().length, 1);
   assert.equal(texts()[0], "🎞 کیفیت ویدیو را بنویس (فقط عدد): ۳۶۰ یا ۴۸۰ یا ۷۲۰\n⏱ تا ۳ دقیقه فرصت داری.");
@@ -305,11 +312,15 @@ const jobs = (env) => env.DB.db.prepare("SELECT * FROM dl_jobs ORDER BY id").all
   assert.equal(videoJobs[0].key, "yt:abcdefghijk:720");
   assert.equal(videoJobs[0].reply_mid, linkEvent.mid);
   assert.equal(videoJobs[0].sender, "u0ANSWER");
+  assert.equal(videoJobs[0].status_mid, askMid);
   assert.equal(env.DB.db.prepare("SELECT COUNT(*) AS c FROM dl_pending").get().c, 0);
   const deleted = rubika("deleteMessage");
-  assert.equal(deleted.length, 2);
-  assert.ok(deleted.some(c => c.body.message_id === askMid));
+  assert.equal(deleted.length, 1);
   assert.ok(deleted.some(c => c.body.message_id === answerEvent.mid));
+  assert.equal(deleted.some(c => c.body.message_id === askMid), false);
+  assert.equal(rubika("editMessageText").length, 1);
+  assert.equal(rubika("editMessageText")[0].body.message_id, askMid);
+  assert.equal(rubika("sendMessage").length, 1, "no second status message is sent");
   assert.equal(github().length, 1);
 }
 
@@ -317,14 +328,16 @@ const jobs = (env) => env.DB.db.prepare("SELECT * FROM dl_jobs ORDER BY id").all
 {
   const env = await fresh(); await on(env);
   await send(env, ev("/ https://www.youtube.com/watch?v=abcdefghijk", "u0PENDING"));
-  assert.equal(await send(env, ev("720", "u0OTHER")), false);
+  const askMid = env.DB.db.prepare("SELECT ask_mid FROM dl_pending WHERE sender='u0PENDING'").get().ask_mid;
+  const otherReply = ev("720", "u0OTHER"); otherReply.replyTo = askMid;
+  assert.equal(await send(env, otherReply), false);
   assert.equal(jobs(env).length, 0);
   assert.equal(env.DB.db.prepare("SELECT COUNT(*) AS c FROM dl_pending").get().c, 1);
-  assert.equal(await send(env, ev("480", "u0PENDING")), true);
-  assert.equal(jobs(env).length, 1);
-  assert.equal(env.DB.db.prepare("SELECT COUNT(*) AS c FROM dl_pending").get().c, 0);
+  const wrongReply = ev("480", "u0PENDING"); wrongReply.replyTo = "some-other-message";
+  assert.equal(await send(env, wrongReply), false);
+  assert.equal(env.DB.db.prepare("SELECT COUNT(*) AS c FROM dl_pending").get().c, 1);
   const noPending = await fresh();
-  assert.equal(await send(noPending, ev("720", "u0NONE")), false);
+  assert.equal(await send(noPending, ev("نه", "u0NONE")), false);
   assert.equal(jobs(noPending).length, 0);
   assert.equal(rubika("sendMessage").length, 0);
 }
@@ -332,8 +345,10 @@ const jobs = (env) => env.DB.db.prepare("SELECT * FROM dl_jobs ORDER BY id").all
   const env = await fresh(); await on(env);
   await send(env, ev("/ https://www.youtube.com/watch?v=abcdefghijk", "u0EXPIRED"));
   env.DB.db.prepare("UPDATE dl_pending SET created_at=? WHERE sender='u0EXPIRED'").run(Date.now() - 3 * 60 * 1000 - 1);
+  const askMid = env.DB.db.prepare("SELECT ask_mid FROM dl_pending WHERE sender='u0EXPIRED'").get().ask_mid;
   const before = rubika("sendMessage").length;
-  assert.equal(await send(env, ev("720", "u0EXPIRED")), false);
+  const expiredAnswer = ev("720", "u0EXPIRED"); expiredAnswer.replyTo = askMid;
+  assert.equal(await send(env, expiredAnswer), false);
   assert.equal(jobs(env).length, 0);
   assert.equal(env.DB.db.prepare("SELECT COUNT(*) AS c FROM dl_pending").get().c, 1);
   assert.equal(rubika("sendMessage").length, before);
@@ -382,6 +397,54 @@ const jobs = (env) => env.DB.db.prepare("SELECT * FROM dl_jobs ORDER BY id").all
   assert.match(texts().pop(), /۳۰ دقیقهٔ دیگر/);
   assert.equal(texts().some(t => t.startsWith("🎞")), false);
   assert.equal(cooldown.DB.db.prepare("SELECT last_at FROM dl_members WHERE user_guid='yt|u0COOLDOWN'").get().last_at, lastAt);
+}
+
+// A refusal after the answer edits the question message and does not send a second status.
+{
+  const env = await fresh(); await on(env);
+  await send(env, ev("/ https://www.youtube.com/watch?v=abcdefghijk", "u0LATECOOLDOWN"));
+  const askMid = env.DB.db.prepare("SELECT ask_mid FROM dl_pending WHERE sender='u0LATECOOLDOWN'").get().ask_mid;
+  env.DB.db.prepare("INSERT INTO dl_members(user_guid,last_at) VALUES('yt|u0LATECOOLDOWN',?)").run(Date.now());
+  const answer = ev("720", "u0LATECOOLDOWN"); answer.replyTo = askMid;
+  await send(env, answer);
+  assert.equal(jobs(env).length, 0);
+  assert.match(rubika("editMessageText").at(-1).body.text, /۳۰ دقیقهٔ دیگر/);
+  assert.equal(rubika("editMessageText").at(-1).body.message_id, askMid);
+  assert.equal(rubika("sendMessage").length, 1);
+  assert.equal(rubika("deleteMessage").some(c => c.body.message_id === askMid), false);
+}
+
+// A downloader cache hit sends the cached file and deletes the reused question.
+{
+  const env = await fresh(); await on(env);
+  env.DB.db.prepare("INSERT INTO dl_cache(key,file_id,created_at) VALUES('yt:abcdefghijk:480','cached-video',?)").run(Date.now());
+  await send(env, ev("/ https://www.youtube.com/watch?v=abcdefghijk", "u0CACHED"));
+  const askMid = env.DB.db.prepare("SELECT ask_mid FROM dl_pending WHERE sender='u0CACHED'").get().ask_mid;
+  const answer = ev("480", "u0CACHED"); answer.replyTo = askMid;
+  await send(env, answer);
+  assert.equal(jobs(env).length, 0);
+  assert.equal(rubika("sendFile").at(-1).body.file_id, "cached-video");
+  assert.ok(rubika("deleteMessage").some(c => c.body.message_id === askMid));
+  assert.equal(rubika("sendMessage").length, 1);
+}
+
+// Scheduled expiry edits old questions and retains fresh pending rows.
+{
+  const env = await fresh();
+  await ensureDlTables(env);
+  const now = Date.now();
+  env.DB.db.prepare("INSERT INTO dl_pending(chat_id,sender,kind,key,platform,canonical,req_mid,ask_mid,created_at) VALUES(?,?,?,?,?,?,?,?,?)")
+    .run(GROUP, "u0OLD1", "quality", "yt:old", "youtube", "https://youtu.be/old", "req1", "old-question-1", now - 3 * 60 * 1000 - 6000);
+  env.DB.db.prepare("INSERT INTO dl_pending(chat_id,sender,kind,key,platform,canonical,req_mid,ask_mid,created_at) VALUES(?,?,?,?,?,?,?,?,?)")
+    .run(GROUP, "u0OLD2", "songvideo", "ig:old", "instagram", "https://instagram.com/old", "req2", "old-question-2", now - 3 * 60 * 1000 - 6000);
+  env.DB.db.prepare("INSERT INTO dl_pending(chat_id,sender,kind,key,platform,canonical,req_mid,ask_mid,created_at) VALUES(?,?,?,?,?,?,?,?,?)")
+    .run(GROUP, "u0FRESH", "quality", "yt:fresh", "youtube", "https://youtu.be/fresh", "req3", "fresh-question", now - 3 * 60 * 1000 + 1000);
+  assert.equal(await expirePendingQuestions(env, now), 2);
+  assert.equal(env.DB.db.prepare("SELECT COUNT(*) AS c FROM dl_pending").get().c, 1);
+  assert.equal(env.DB.db.prepare("SELECT ask_mid FROM dl_pending").get().ask_mid, "fresh-question");
+  const edited = rubika("editMessageText").map(c => c.body.message_id);
+  assert.ok(edited.includes("old-question-1") && edited.includes("old-question-2"));
+  assert.equal(edited.includes("fresh-question"), false);
 }
 
 // 30. A second unqualified YouTube link from the same member replaces the pending row.

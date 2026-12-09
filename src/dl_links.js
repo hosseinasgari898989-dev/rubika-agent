@@ -114,6 +114,13 @@ export function parseQualityAnswer(text) {
   return m ? Number(m[1]) : null;
 }
 
+export function parseYesNo(text) {
+  const t = String(text || "").replace(/[\u200c\u200e\u200f]/g, "").replace(/ي/g, "ی").replace(/ك/g, "ک").trim().toLowerCase().replace(/[.!؟?،,]+$/g, "");
+  if (["بله", "بلی", "آره", "اره", "yes", "y"].includes(t)) return true;
+  if (["نه", "نخیر", "خیر", "no", "n"].includes(t)) return false;
+  return null;
+}
+
 // Returns { request: false } when the message is not a downloader request (let other handlers see it),
 // { request: true, silent: true } for a bare "/", or { request: true, ok, ... } with the parsed link / error reason.
 export function parseDownloadRequest(text) {
