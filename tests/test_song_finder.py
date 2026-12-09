@@ -288,6 +288,13 @@ class TestSearch(Base):
     def test_strip_brackets(self):
         self.assertEqual(sf._strip_brackets("A (x) B [y] C"), "A  B  C")
 
+    def test_duration_window_follows_deezer_length(self):
+        shz = [{"title": "Short Song", "artist": "Band", "url": SHZ}]
+        sc = [ent("Band - Short Song", "Band", 70, "https://sc/ok")]
+        res = self.go(FakeRunner(shazam=shz, sc=sc), FakeSession([dict(dz("Short Song", "Band"), duration=70)]))
+        self.assertTrue(res["ok"])
+        self.assertEqual((res["source"], res["full"]), ("soundcloud", True))
+
     def test_youtube_uses_node_runtime(self):
         r = FakeRunner(shazam=[BL], yt=[ent("The Weeknd - Blinding Lights", "The Weeknd - Topic", 200, "https://yt/ok")])
         self.go(r, FakeSession(BL_DZ), env={"YT_COOKIES": COOKIES})
