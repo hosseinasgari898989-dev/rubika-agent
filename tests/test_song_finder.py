@@ -231,6 +231,12 @@ class TestSearch(Base):
         self.assertEqual((res["source"], res["full"]), ("soundcloud", True))
         self.assertEqual(r.downloads, ["https://sc/drm", "https://sc/ok"])
 
+    def test_rank_handles_bracketed_title_and_artist_list(self):
+        ranked = sf._rank([ent("Justice, Tame Impala, SZA - Flower In A Hurricane", "x", 250, "https://sc/ok")],
+                          "Flower In A Hurricane [From GTAVI: Original Score]",
+                          "Justice, Tame Impala, SZA & King Gizzard & The Lizard Wizard")
+        self.assertEqual([u for _, u, _ in ranked], ["https://sc/ok"])
+
     def test_listing_with_nonzero_exit_is_still_used(self):
         r = FakeRunner(shazam=[BL], sc=GOOD_SC, list_rc=1)
         res = self.go(r, FakeSession(BL_DZ))
