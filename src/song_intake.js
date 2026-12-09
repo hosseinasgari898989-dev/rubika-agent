@@ -102,9 +102,21 @@ function dailyCap(env) {
   return n >= 1 && n <= 200 ? n : 40;
 }
 
+async function effectiveCap(env) {
+  const v = String((await getState(env, "song_daily_cap")) ?? "").trim();
+  const n = /^\d{1,3}$/.test(v) ? parseInt(v, 10) : NaN;
+  return n >= 1 && n <= 200 ? n : dailyCap(env);
+}
+
 export function parseSongOwnerCommand(text) {
   if (typeof text !== "string") return null;
   const t = text.replace(/[\u200c\u200e\u200f]/g, "").replace(/ي/g, "ی").replace(/ك/g, "ک").trim().toLowerCase();
+  if (/^\/(?:ابزارها|tools)$/.test(t)) return { action: "tools" };
+  const cap = /^\/(?:آهنگ|song)\s+(?:سقف|cap)\s+([0-9۰-۹]{1,3})$/.exec(t);
+  if (cap) {
+    const n = parseInt(cap[1].replace(/[۰-۹]/g, (d) => String(DIGITS.indexOf(d))), 10);
+    return n >= 1 && n <= 200 ? { action: "cap", n } : null;
+  }
   const m = /^\/(?:آهنگ|song)\s+(روشن|خاموش|وضعیت|on|off|status)$/.exec(t);
   if (!m) return null;
   const a = m[1];
@@ -115,19 +127,31 @@ export async function runSongOwnerCommand(env, cmd) {
   await ensureSongTables(env);
   if (cmd && cmd.action === "on") await setState(env, "song_enabled", "true");
   else if (cmd && cmd.action === "off") await setState(env, "song_enabled", "false");
+  else if (cmd && cmd.action === "cap") await setState(env, "song_daily_cap", String(cmd.n));
   const now = Date.now();
   const one = async (sql, ...args) => Number(((await env.DB.prepare(sql).bind(...args).first()) || {}).n || 0);
   const today = await one("SELECT COUNT(*) AS n FROM song_jobs WHERE created_at >= ? AND COALESCE(error,'') != 'dispatch_failed'", now - 86400000);
   const active = await one(`SELECT COUNT(*) AS n FROM song_jobs WHERE status IN ${ACTIVE}`);
   const cache = await one("SELECT COUNT(*) AS n FROM song_cache");
   const on = (await getState(env, "song_enabled")) === "true";
+  if (cmd && cmd.action === "tools") {
+    const dl = (await getState(env, "dl_enabled")) === "true";
+    const paused = truthy(await getState(env, "bot_off")) || truthy(await getState(env, "publishing_paused"));
+    return [
+      "🧰 ابزارهای گروه",
+      "🎵 تشخیص آهنگ: " + (on ? "روشن ✅" : "خاموش ⛔") + " | امروز " + toFa(today) + " از " + toFa(await effectiveCap(env)) + " | فعال " + toFa(active),
+      "📥 دانلودر: " + (dl ? "روشن ✅" : "خاموش ⛔"),
+      paused ? "⚠️ ربات خاموش است یا انتشار متوقف شده." : "✅ ربات فعال است.",
+      "دستورها: /آهنگ روشن|خاموش|سقف N — /دانلود روشن|خاموش — /ابزارها",
+    ].join("\n");
+  }
   return [
     "🎵 تشخیص آهنگ: " + (on ? "روشن ✅" : "خاموش ⛔"),
-    "📊 امروز: " + toFa(today) + " از " + toFa(dailyCap(env)) + " درخواست",
+    "📊 امروز: " + toFa(today) + " از " + toFa(await effectiveCap(env)) + " درخواست",
     "⏳ کارهای فعال: " + toFa(active),
     "💾 آهنگ‌های ذخیره‌شده: " + toFa(cache),
     "⏱ محدودیت: هر عضو هر ۱۰ دقیقه ۱ درخواست؛ حداکثر " + toFa(MAX_ACTIVE) + " کار همزمان",
-    "دستورها: /آهنگ روشن | /آهنگ خاموش | /آهنگ وضعیت",
+    "دستورها: /آهنگ روشن | /آهنگ خاموش | /آهنگ وضعیت | /آهنگ سقف ۵۰ | /ابزارها",
   ].join("\n");
 }
 
@@ -241,7 +265,7 @@ async function processSongRequest(env, ev, file, req) {
       await env.DB.prepare("DELETE FROM song_cache WHERE key=?").bind(job.key).run(); // stale file_id
     }
 
-    const ins = await env.DB.prepare(INSERT_JOB).bind(job.key, job.kind, job.url ?? null, job.needs ?? 0, job.fid ?? null, job.fname ?? null, job.fsize ?? null, chat, String(ev.mid), ev.sender, now, job.key, now - 86400000, dailyCap(env)).first();
+    const ins = await env.DB.prepare(INSERT_JOB).bind(job.key, job.kind, job.url ?? null, job.needs ?? 0, job.fid ?? null, job.fname ?? null, job.fsize ?? null, chat, String(ev.mid), ev.sender, now, job.key, now - 86400000, await effectiveCap(env)).first();
     if (!ins) {
       const dup = await env.DB.prepare(`SELECT 1 AS x FROM song_jobs WHERE key=? AND status IN ${ACTIVE}`).bind(job.key).first();
       if (dup) return refuse("dup", "⏳ همین درخواست همین الان در حال انجام است؛ کمی صبر کن.");
