@@ -346,6 +346,23 @@ def _search_source(name, prefix, extra, query, c_title, c_artist, workdir, runne
     return None
 
 
+def _simple_query(title, artist):
+    t = re.sub(r"[(][^)]*[)]|[[][^]]*[]]", " ", title)
+    a = re.split(r"[,&]|[ ]feat[.]?[ ]|[ ]ft[.]?[ ]", artist, flags=re.I)[0]
+    return _clean("%s %s" % (a, t))
+
+
+def _yt_search(cookies, query, title, artist, workdir, runner, emit, state):
+    fd, cpath = tempfile.mkstemp(prefix="sf_ck_", suffix=".txt", dir=workdir)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(cookies)
+    try:
+        return _search_source("youtube", "ytsearch5:", ["--cookies", cpath], query, title,
+                              artist, workdir, runner, emit, state)
+    finally:
+        _rm(cpath)
+
+
 def _preview(session, canon, workdir, emit):
     url = (canon or {}).get("preview")
     if not url or session is None:
@@ -414,6 +431,14 @@ def _pipeline(kind, ref, workdir, emit, env, runner, session, keep):
         finally:
             _rm(cpath)
         src = "youtube"
+    simple = _simple_query(title, artist)
+    if not found and not state["too_large"] and simple and simple != query:
+        found = _search_source("soundcloud", "scsearch10:", [], simple, title, artist,
+                               workdir, runner, emit, state)
+        src = "soundcloud"
+        if not found and cookies.strip():
+            found = _yt_search(cookies, simple, title, artist, workdir, runner, emit, state)
+            src = "youtube"
     if not found and not state["too_large"]:
         found = _preview(session, canon, workdir, emit)
         src, full = "deezer_preview", False
