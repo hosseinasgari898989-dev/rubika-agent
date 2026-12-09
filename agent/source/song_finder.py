@@ -267,7 +267,7 @@ def _has_word(text, phrase):
 
 def _rank(entries, c_title, c_artist):
     banned = [w for w in BAD_WORDS if not _has_word(c_title.lower(), w)]
-    base = re.sub(r"[(][^)]*[)]|[[][^]]*[]]", " ", c_title).strip() or c_title
+    base = _strip_brackets(c_title).strip() or c_title
     nt, na = _norm(base), _norm(c_artist)
     parts = [p for p in (_norm(x) for x in re.split(r"[,&]|[ ]feat[.]?[ ]|[ ]ft[.]?[ ]", c_artist, flags=re.I)) if len(p) >= 3]
     out = []
@@ -310,6 +310,36 @@ def _to_mp3(path, runner):
     return out if _ok(cp) and os.path.isfile(out) else None
 
 
+def _strip_brackets(text):
+    out, depth = [], 0
+    for ch in str(text or ""):
+        if ch in "([":
+            depth += 1
+        elif ch in ")]":
+            depth = max(0, depth - 1)
+        elif depth == 0:
+            out.append(ch)
+    return "".join(out)
+
+
+def _why(e, c_title, c_artist):
+    if not isinstance(e, dict):
+        return "bad_entry"
+    url = e.get("webpage_url") or e.get("url")
+    if not isinstance(url, str) or not url.startswith("http"):
+        return "no_url"
+    try:
+        dur = float(e.get("duration"))
+    except (TypeError, ValueError):
+        return "no_duration"
+    if not 90 <= dur <= 900:
+        return "duration_out"
+    title = str(e.get("title") or "").lower()
+    if any(_has_word(title, w) for w in BAD_WORDS if not _has_word(c_title.lower(), w)):
+        return "bad_word"
+    return "low_score"
+
+
 def _search_source(name, prefix, extra, query, c_title, c_artist, workdir, runner, emit, state):
     emit("search", name)
     # Full (not flat) listing so durations and page URLs are present; DRM tracks make yt-dlp exit non-zero
@@ -322,6 +352,9 @@ def _search_source(name, prefix, extra, query, c_title, c_artist, workdir, runne
     ranked = _rank(entries or [], c_title, c_artist)[:5]
     if state.get("diag"):
         print("song_diag %s ranked_%d" % (name, len(ranked)), file=sys.stderr, flush=True)
+        if not ranked:
+            for e in (entries or [])[:5]:
+                print("song_diag %s why_%s" % (name, _why(e, c_title, c_artist)), file=sys.stderr, flush=True)
     for n, (_, url, dur) in enumerate(ranked):
         if not announced:
             emit("download", name)
@@ -347,7 +380,7 @@ def _search_source(name, prefix, extra, query, c_title, c_artist, workdir, runne
 
 
 def _simple_query(title, artist):
-    t = re.sub(r"[(][^)]*[)]|[[][^]]*[]]", " ", title)
+    t = _strip_brackets(title)
     a = re.split(r"[,&]|[ ]feat[.]?[ ]|[ ]ft[.]?[ ]", artist, flags=re.I)[0]
     return _clean("%s %s" % (a, t))
 
