@@ -255,7 +255,7 @@ def _canon(session, title, artist):
         score = 0.6 * _sim(title, t) + 0.4 * _sim(artist, a)
         if score > best_score:
             best, best_score = {"title": _clean(t), "artist": _clean(a), "link": str(d.get("link") or ""),
-                                "preview": str(d.get("preview") or "")}, score
+                                "preview": str(d.get("preview") or ""), "duration": d.get("duration")}, score
     return best if best and best["title"] and best_score >= 0.6 else None
 
 
@@ -265,7 +265,21 @@ def _has_word(text, phrase):
     return re.search(r"(?<![a-z0-9])" + pat + r"(?![a-z0-9])", text) is not None
 
 
-def _rank(entries, c_title, c_artist):
+def _want(canon):
+    try:
+        d = float((canon or {}).get("duration"))
+    except (TypeError, ValueError):
+        return None
+    return d if 30 <= d <= 1200 else None
+
+
+def _dur_window(want):
+    if want:
+        return max(30.0, want * 0.85 - 10), want * 1.15 + 10
+    return 90.0, 900.0
+
+
+def _rank(entries, c_title, c_artist, want=None):
     banned = [w for w in BAD_WORDS if not _has_word(c_title.lower(), w)]
     base = _strip_brackets(c_title).strip() or c_title
     nt, na = _norm(base), _norm(c_artist)
@@ -282,7 +296,8 @@ def _rank(entries, c_title, c_artist):
         except (TypeError, ValueError):
             continue
         title = str(e.get("title") or "")
-        if not 90 <= dur <= 900 or any(_has_word(title.lower(), w) for w in banned):
+        lo, hi = _dur_window(want)
+        if not lo <= dur <= hi or any(_has_word(title.lower(), w) for w in banned):
             continue
         nc = _norm(title)
         stripped = nc.replace(na, "") if na else nc
@@ -322,7 +337,7 @@ def _strip_brackets(text):
     return "".join(out)
 
 
-def _why(e, c_title, c_artist):
+def _why(e, c_title, c_artist, want=None):
     if not isinstance(e, dict):
         return "bad_entry"
     url = e.get("webpage_url") or e.get("url")
@@ -332,7 +347,8 @@ def _why(e, c_title, c_artist):
         dur = float(e.get("duration"))
     except (TypeError, ValueError):
         return "no_duration"
-    if not 90 <= dur <= 900:
+    lo, hi = _dur_window(want)
+    if not lo <= dur <= hi:
         return "duration_out"
     title = str(e.get("title") or "").lower()
     if any(_has_word(title, w) for w in BAD_WORDS if not _has_word(c_title.lower(), w)):
@@ -349,12 +365,15 @@ def _search_source(name, prefix, extra, query, c_title, c_artist, workdir, runne
     entries = data.get("entries") if isinstance(data, dict) else None
     _diag(name, cp, entries, state)
     announced = False
-    ranked = _rank(entries or [], c_title, c_artist)[:5]
+    want = state.get("want")
+    ranked = _rank(entries or [], c_title, c_artist, want)[:5]
+    if not ranked and want:
+        ranked = _rank(entries or [], c_title, c_artist)[:5]
     if state.get("diag"):
         print("song_diag %s ranked_%d" % (name, len(ranked)), file=sys.stderr, flush=True)
         if not ranked:
             for e in (entries or [])[:5]:
-                print("song_diag %s why_%s" % (name, _why(e, c_title, c_artist)), file=sys.stderr, flush=True)
+                print("song_diag %s why_%s" % (name, _why(e, c_title, c_artist, want)), file=sys.stderr, flush=True)
     for n, (_, url, dur) in enumerate(ranked):
         if not announced:
             emit("download", name)
@@ -449,7 +468,7 @@ def _pipeline(kind, ref, workdir, emit, env, runner, session, keep):
     emit("identified", "%s - %s" % (artist, title) if artist else title)
 
     query = _clean("%s %s" % (artist, title))
-    state = {"too_large": False, "diag": str(env.get("SONG_DIAG") or "") == "1"}
+    state = {"too_large": False, "diag": str(env.get("SONG_DIAG") or "") == "1", "want": _want(canon)}
     found = _search_source("soundcloud", "scsearch10:", [], query, title, artist,
                            workdir, runner, emit, state)
     src, full = "soundcloud", True
