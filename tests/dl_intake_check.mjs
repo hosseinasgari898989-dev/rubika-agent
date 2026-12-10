@@ -1,7 +1,7 @@
 // Node check for src/dl_intake.js with an in-memory SQLite D1 shim and a mocked fetch. Run by tests/test_dl_intake.py.
 import { DatabaseSync } from "node:sqlite";
 import assert from "node:assert/strict";
-import { handleDlGroup, parseDlOwnerCommand, runDlOwnerCommand, resetDlTablesFlagForTests, ensureDlTables } from "../src/dl_intake.js";
+import { handleDlGroup, parseDlOwnerCommand, runDlOwnerCommand, resetDlTablesFlagForTests, ensureDlTables, PENDING_EXPIRED_TEXT } from "../src/dl_intake.js";
 import { parseDownloadRequest, parseQualityAnswer, parseYesNo } from "../src/dl_links.js";
 import { expirePendingQuestions } from "../src/dl_cron.js";
 
@@ -358,8 +358,13 @@ async function freshWithDlTables(extraEnv = {}) {
   const expiredAnswer = ev("720", "u0EXPIRED"); expiredAnswer.replyTo = askMid;
   assert.equal(await send(env, expiredAnswer), false);
   assert.equal(jobs(env).length, 0);
-  assert.equal(env.DB.db.prepare("SELECT COUNT(*) AS c FROM dl_pending").get().c, 1);
+  assert.equal(env.DB.db.prepare("SELECT COUNT(*) AS c FROM dl_pending").get().c, 0);
   assert.equal(rubika("sendMessage").length, before);
+  const expiredEdits = rubika("editMessageText").filter(c => c.body.message_id === askMid);
+  assert.equal(expiredEdits.length, 1);
+  assert.equal(expiredEdits[0].body.text, PENDING_EXPIRED_TEXT);
+  assert.equal(await send(env, ev("720", "u0EXPIRED")), false);
+  assert.equal(rubika("editMessageText").filter(c => c.body.message_id === askMid).length, 1);
 }
 
 // 28. Explicit YouTube quality and Instagram/TikTok links never ask a quality question.
@@ -436,23 +441,61 @@ async function freshWithDlTables(extraEnv = {}) {
   assert.equal(rubika("sendMessage").length, 1);
 }
 
-// Scheduled expiry edits old questions and retains fresh pending rows.
+// Scheduled expiry edits every stale question, retains a fresh row and uses the source constant.
 {
   const env = await freshWithDlTables();
-  await ensureDlTables(env);
   const now = Date.now();
+  const oldQuestionIds = [];
+  for (let i = 0; i < 12; i += 1) {
+    const source = ev("/", "u0OLD" + i);
+    const askMid = "question-" + source.mid;
+    oldQuestionIds.push(askMid);
+    env.DB.db.prepare("INSERT INTO dl_pending(chat_id,sender,kind,key,platform,canonical,req_mid,ask_mid,created_at) VALUES(?,?,?,?,?,?,?,?,?)")
+      .run(GROUP, source.sender, i % 2 ? "songvideo" : "quality", "old:" + i, i % 2 ? "instagram" : "youtube", "https://example.test/" + i, source.mid, askMid, now - 3 * 60 * 1000 - 1);
+  }
+  const freshSource = ev("/", "u0FRESH");
+  const freshAskMid = "question-" + freshSource.mid;
   env.DB.db.prepare("INSERT INTO dl_pending(chat_id,sender,kind,key,platform,canonical,req_mid,ask_mid,created_at) VALUES(?,?,?,?,?,?,?,?,?)")
-    .run(GROUP, "u0OLD1", "quality", "yt:old", "youtube", "https://youtu.be/old", "req1", "old-question-1", now - 3 * 60 * 1000 - 6000);
-  env.DB.db.prepare("INSERT INTO dl_pending(chat_id,sender,kind,key,platform,canonical,req_mid,ask_mid,created_at) VALUES(?,?,?,?,?,?,?,?,?)")
-    .run(GROUP, "u0OLD2", "songvideo", "ig:old", "instagram", "https://instagram.com/old", "req2", "old-question-2", now - 3 * 60 * 1000 - 6000);
-  env.DB.db.prepare("INSERT INTO dl_pending(chat_id,sender,kind,key,platform,canonical,req_mid,ask_mid,created_at) VALUES(?,?,?,?,?,?,?,?,?)")
-    .run(GROUP, "u0FRESH", "quality", "yt:fresh", "youtube", "https://youtu.be/fresh", "req3", "fresh-question", now - 3 * 60 * 1000 + 1000);
-  assert.equal(await expirePendingQuestions(env, now), 2);
+    .run(GROUP, freshSource.sender, "quality", "yt:fresh", "youtube", "https://example.test/fresh", freshSource.mid, freshAskMid, now - 3 * 60 * 1000 + 1000);
+  assert.equal(await expirePendingQuestions(env, now), oldQuestionIds.length);
   assert.equal(env.DB.db.prepare("SELECT COUNT(*) AS c FROM dl_pending").get().c, 1);
-  assert.equal(env.DB.db.prepare("SELECT ask_mid FROM dl_pending").get().ask_mid, "fresh-question");
-  const edited = rubika("editMessageText").map(c => c.body.message_id);
-  assert.ok(edited.includes("old-question-1") && edited.includes("old-question-2"));
-  assert.equal(edited.includes("fresh-question"), false);
+  assert.equal(env.DB.db.prepare("SELECT ask_mid FROM dl_pending").get().ask_mid, freshAskMid);
+  const edited = rubika("editMessageText");
+  assert.deepEqual(edited.map(c => c.body.message_id).sort(), [...oldQuestionIds].sort());
+  assert.equal(edited.every(c => c.body.text === PENDING_EXPIRED_TEXT), true);
+  assert.equal(edited.some(c => c.body.message_id === freshAskMid), false);
+}
+
+// A Rubika API error does not throw and the expired row remains deleted.
+{
+  const env = await freshWithDlTables();
+  const now = Date.now();
+  const source = ev("/", "u0RUBIKAFAIL");
+  const askMid = "question-" + source.mid;
+  env.DB.db.prepare("INSERT INTO dl_pending(chat_id,sender,kind,key,platform,canonical,req_mid,ask_mid,created_at) VALUES(?,?,?,?,?,?,?,?,?)")
+    .run(GROUP, source.sender, "quality", "yt:failed-edit", "youtube", "https://example.test/failed-edit", source.mid, askMid, now - 3 * 60 * 1000 - 1);
+  const originalFetch = globalThis.fetch;
+  let attemptedEdits = 0;
+  let result = null;
+  let thrown = null;
+  globalThis.fetch = async (url, options) => {
+    if (String(url).endsWith("/editMessageText")) {
+      attemptedEdits += 1;
+      return new Response(JSON.stringify({ status: "ERROR" }), { status: 200 });
+    }
+    return originalFetch(url, options);
+  };
+  try {
+    result = await expirePendingQuestions(env, now);
+  } catch (error) {
+    thrown = error;
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+  assert.equal(thrown, null);
+  assert.equal(result, 0);
+  assert.equal(attemptedEdits, 1);
+  assert.equal(env.DB.db.prepare("SELECT COUNT(*) AS c FROM dl_pending").get().c, 0);
 }
 
 // 30. A second unqualified YouTube link from the same member replaces the pending row.

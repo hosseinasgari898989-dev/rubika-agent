@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { handleSongGroup, ensureSongTables, parseSongOwnerCommand, runSongOwnerCommand, dispatchSongWorkflow, resetSongTablesForTests } from "../src/song_intake.js";
 import { parseSongRequest } from "../src/song_links.js";
-import { ensureDlTables, resetDlTablesFlagForTests } from "../src/dl_intake.js";
+import { ensureDlTables, resetDlTablesFlagForTests, PENDING_EXPIRED_TEXT } from "../src/dl_intake.js";
 import { parseYesNo } from "../src/dl_links.js";
 
 let n = 0, bad = 0;
@@ -352,7 +352,12 @@ ok(await send(wrongTargetAnswer) === false, "asker replying to another message i
 ok(h.db.prepare("SELECT COUNT(*) AS c FROM dl_pending").get().c === 1 && jobs().length === 0, "interference leaves pending row untouched");
 h.db.prepare("UPDATE dl_pending SET created_at=? WHERE sender='u_asker'").run(Date.now() - 3 * 60 * 1000 - 1);
 const lateAnswer = ev({ text: "بله", sender: "u_asker", replyTo: interferenceAskMid });
-ok(await send(lateAnswer) === false && jobs().length === 0, "answer after three minutes is ignored");
+ok(await send(lateAnswer) === false && jobs().length === 0 && dlJobs().length === 0, "late answer is consumed as expired and queues nothing");
+ok(rows("SELECT COUNT(*) AS c FROM dl_pending")[0].c === 0, "late song question row is deleted");
+const expiredQuestionEdits = rbc("editMessageText").filter(c => c.body.message_id === interferenceAskMid);
+ok(expiredQuestionEdits.length === 1 && expiredQuestionEdits[0].body.text === PENDING_EXPIRED_TEXT, "late song answer edits the question to the shared expired text exactly once");
+ok(await send(ev({ text: "بله", sender: "u_asker", replyTo: interferenceAskMid })) === false, "second late answer is ignored");
+ok(rbc("editMessageText").filter(c => c.body.message_id === interferenceAskMid).length === 1, "late question is not edited twice");
 setup();
 await prepareDownloaderTablesForSongTest();
 ok(await send(ev({ text: "نه", sender: "u_no_pending" })) === false, "plain no without pending question is ignored");
