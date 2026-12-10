@@ -41,8 +41,10 @@ function safeEqual(a, b) {
 
 // Never throws: returns { ok, data }.
 export async function rb(env, method, payload) {
+  const token = typeof env?.RUBIKA_TOKEN === "string" ? env.RUBIKA_TOKEN.trim() : "";
+  if (!token) return { ok: false, data: null };
   try {
-    const res = await fetch(RUBIKA_API + "/" + env.RUBIKA_TOKEN + "/" + method, {
+    const res = await fetch(RUBIKA_API + "/" + token + "/" + method, {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify(payload), signal: AbortSignal.timeout(10000),
     });
