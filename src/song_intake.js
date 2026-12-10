@@ -135,7 +135,7 @@ export async function runSongOwnerCommand(env, cmd) {
   else if (cmd && cmd.action === "cap") await setState(env, "song_daily_cap", String(cmd.n));
   const now = Date.now();
   const one = async (sql, ...args) => Number(((await env.DB.prepare(sql).bind(...args).first()) || {}).n || 0);
-  const today = await one("SELECT COUNT(*) AS n FROM song_jobs WHERE created_at >= ? AND status != 'failed'", dayStart(now));
+  const today = await one("SELECT COUNT(*) AS n FROM song_jobs WHERE created_at >= ? AND COALESCE(error,'') != 'dispatch_failed'", dayStart(now));
   const active = await one(`SELECT COUNT(*) AS n FROM song_jobs WHERE status IN ${ACTIVE}`);
   const cache = await one("SELECT COUNT(*) AS n FROM song_cache");
   const on = (await getState(env, "song_enabled")) === "true";
@@ -212,7 +212,7 @@ const INSERT_JOB = `INSERT INTO song_jobs(key,kind,url,needs_resolve,file_id,fil
 SELECT ?,?,?,?,?,?,?,?,?,?,'queued',?
 WHERE (SELECT COUNT(*) FROM song_jobs WHERE status IN ${ACTIVE}) < ${MAX_ACTIVE}
 AND NOT EXISTS (SELECT 1 FROM song_jobs WHERE key=? AND status IN ${ACTIVE})
-AND (SELECT COUNT(*) FROM song_jobs WHERE created_at >= ? AND status != 'failed') < ?
+AND (SELECT COUNT(*) FROM song_jobs WHERE created_at >= ? AND COALESCE(error,'') != 'dispatch_failed') < ?
 RETURNING id`;
 
 async function processSongRequest(env, ev, file, req, opts = {}) {

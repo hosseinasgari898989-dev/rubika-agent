@@ -502,10 +502,12 @@ ok(ghc().length === 1, "Shorts job dispatches the song workflow");
 // ---- failed jobs do not use the daily cap; the day starts at UTC midnight
 setup({ RUBIKA_SONG_DAILY_CAP: "2" });
 await ensureSongTables(env);
-for (const [k, er] of [["fail1", "song_not_found"], ["fail2", "expired"]]) h.db.prepare("INSERT INTO song_jobs(key,kind,chat_id,reply_mid,sender,status,error,created_at) VALUES(?,?,?,?,?,?,?,?)").run(k, "link", GROUP, "1", "x", "failed", er, Date.now());
-ok((await runSongOwnerCommand(env, { action: "status" })).includes("۰ از ۲"), "failed jobs are not counted as today's requests");
+for (const [k, er] of [["fail1", "song_not_found"], ["fail2", "dispatch_failed"]]) h.db.prepare("INSERT INTO song_jobs(key,kind,chat_id,reply_mid,sender,status,error,created_at) VALUES(?,?,?,?,?,?,?,?)").run(k, "link", GROUP, "1", "x", "failed", er, Date.now());
+ok((await runSongOwnerCommand(env, { action: "status" })).includes("۱ از ۲"), "only dispatch_failed is left out of today's count");
 await send(ev({ text: "// " + IG1, sender: "u1" }));
-ok(jobs().length === 3 && jobs()[2].status === "queued", "failed jobs do not block a new request at the daily cap");
+ok(jobs().length === 3 && jobs()[2].status === "queued", "a request is accepted while only one counted job exists");
+await send(ev({ text: "// " + IG2, sender: "u2" }));
+ok(jobs().length === 3 && rbc("sendMessage").pop().body.text.includes("سقف"), "failed jobs other than dispatch_failed use the daily cap");
 setup({ RUBIKA_SONG_DAILY_CAP: "1" });
 await ensureSongTables(env);
 const utcMidnight = Date.parse(new Date().toISOString().slice(0, 10) + "T00:00:00.000Z");
