@@ -102,9 +102,11 @@ class ProcessTest(unittest.TestCase):
         def too_large(url, workdir, env, quality=480):
             qualities.append(quality)
             return None, None, "too_large"
-        with mock.patch.object(md, "download", side_effect=too_large), \\
-                mock.patch.object(md, "send_link") as send_link, \\
-                mock.patch.object(md, "compress_video") as compress:
+        with (
+            mock.patch.object(md, "download", side_effect=too_large),
+            mock.patch.object(md, "send_link") as send_link,
+            mock.patch.object(md, "compress_video") as compress,
+        ):
             self.assertEqual(md.process(ENV, item), "too_large")
             self.assertEqual(qualities, [720])
             send_link.assert_not_called()
