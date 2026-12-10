@@ -371,7 +371,7 @@ for (const [platform, key, canonical] of [
   assert.notEqual(pending.ask_mid, statusMid);
 }
 
-// If both the status edit and reply send fail, no pending question is created and normal failure text is shown.
+// If both the status edit and fallback question send fail, one failed send attempt is recorded, no pending question is created, and normal failure text is shown.
 {
   const env = await fresh();
   const sender = nextTestId("member"), replyMid = nextTestId("source"), statusMid = nextTestId("status");
@@ -382,7 +382,9 @@ for (const [platform, key, canonical] of [
   failedRubikaMethods = new Set();
   assert.equal(env.DB.db.prepare("SELECT COUNT(*) AS c FROM dl_pending WHERE sender=? AND kind='lowerquality'").get(sender).c, 0);
   assert.equal(rubika("editMessageText").at(-1).body.text, sourceObjectText("too_large"));
-  assert.equal(rubika("sendMessage").length, 0);
+  const failedQuestionSend = rubika("sendMessage");
+  assert.equal(failedQuestionSend.length, 1);
+  assert.equal(failedQuestionSend[0].body.text, lowerQualityQuestionText(720, 480));
 }
 
 // A yes answer is accepted after the song handler declines it and queues the lower quality with original link ids.
