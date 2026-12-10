@@ -310,6 +310,21 @@ async function makeTooLargeYoutubeQuestion(env, quality = 720) {
   assert.equal(job(env, item.id).error, "too_large");
   assert.equal(rubika("editMessageText").at(-1).body.text, sourceObjectText("too_large"));
 }
+// A YouTube file without audio fails with its own message, refunds the YouTube throttle, and is never cached.
+{
+  const env = await fresh();
+  addJob(env, { key: "yt:abcdefghijk:720", platform: "youtube", canonical: "https://www.youtube.com/watch?v=abcdefghijk", sender: "u0YT" });
+  env.DB.db.exec("INSERT INTO dl_members(user_guid,last_at) VALUES('yt|u0YT',222)");
+  const { body: { item } } = await call(env, "/api/dl/next", {});
+  assert.equal((await call(env, "/api/dl/mark", { id: item.id, status: "failed", error: "no_audio" })).body.updated, true);
+  assert.equal(job(env, item.id).status, "failed");
+  assert.equal(job(env, item.id).error, "no_audio");
+  assert.equal(env.DB.db.prepare("SELECT last_at FROM dl_members WHERE user_guid='yt|u0YT'").get().last_at, 0);
+  assert.equal(rubika("editMessageText").at(-1).body.text, sourceObjectText("no_audio"));
+  assert.match(sourceObjectText("no_audio"), /بدون صدا/);
+  assert.equal(env.DB.db.prepare("SELECT COUNT(*) AS c FROM dl_cache").get().c, 0);
+}
+
 // A 720p too_large YouTube job asks for 480p in the existing status and refunds its throttle.
 {
   const env = await fresh();
