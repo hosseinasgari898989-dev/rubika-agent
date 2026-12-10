@@ -2,7 +2,7 @@
 // validates it, applies the gates and limits, answers from the file_id cache at zero cost, or creates a job,
 // replies with a status message and dispatches the GitHub Actions workflow media-download.yml (step 3 builds it).
 // Only tiny operational rows live in D1 (jobs, cache of Rubika file_ids, per-member limit). No media is stored.
-import { parseDownloadRequest, parseQualityAnswer } from "./dl_links.js";
+import { parseDownloadRequest, parseQualityAnswer, parseYesNo } from "./dl_links.js";
 import { expirePendingQuestions } from "./dl_cron.js";
 
 const RUBIKA_API = "https://botapi.rubika.ir/v3";
@@ -292,6 +292,44 @@ async function finishPending(env, ev, pending, quality) {
   await processRequest(env, { ...ev, mid: pending.req_mid }, req, isOwner, { statusMid: pending.ask_mid });
 }
 
+export const LOWER_QUALITY_CANCEL_TEXT = "❌ دانلود لغو شد.";
+
+export function lowerQualityQuestionText(currentQuality, lowerQuality) {
+  return "⚠️ حجم این ویدیو در کیفیت " + faNum(currentQuality) + " بیش از ۳ گیگابایت است.\nمی‌خواهی با کیفیت پایین‌تر (" + faNum(lowerQuality) + ") دانلود کنم؟\nروی همین پیام ریپلای کن: بله یا نه\n⏱ تا ۳ دقیقه فرصت داری.";
+}
+
+// A YouTube job whose file is above the size cap: the status message becomes a question and the member answers بله / نه.
+export async function askLowerQuality(env, row) {
+  const m = /^(yt:[A-Za-z0-9_-]{11}):(480|720)$/.exec(String(row.key || ""));
+  if (!m) return false;
+  const lower = m[2] === "720" ? 480 : 360;
+  const text = lowerQualityQuestionText(m[2], lower);
+  let askMid = "";
+  if (row.status_mid) {
+    const edited = await rb(env, "editMessageText", { chat_id: row.chat_id, message_id: String(row.status_mid), text });
+    if (edited.ok) askMid = String(row.status_mid);
+  }
+  if (!askMid) askMid = await sendQuestion(env, { chat: row.chat_id, mid: row.reply_mid }, text);
+  if (!askMid) return false;
+  await savePending(env, { chat: row.chat_id, sender: row.sender, mid: row.reply_mid }, "lowerquality",
+    { key: m[1] + ":" + lower, platform: "youtube", canonical: row.canonical, needsResolve: false }, askMid);
+  return true;
+}
+
+async function finishLower(env, ev, pending, yes) {
+  await rb(env, "deleteMessage", { chat_id: ev.chat, message_id: String(ev.mid) }); // the member's answer
+  if (!yes) {
+    if (pending.ask_mid) await rb(env, "editMessageText", { chat_id: ev.chat, message_id: String(pending.ask_mid), text: LOWER_QUALITY_CANCEL_TEXT });
+    return;
+  }
+  const m = /^(yt:[A-Za-z0-9_-]{11}):(360|480)$/.exec(String(pending.key));
+  if (!m) return;
+  const ownerGuid = await getState(env, "owner_user_guid");
+  const isOwner = Boolean(ownerGuid) && safeEqual(ownerGuid, ev.sender);
+  const req = { request: true, ok: true, platform: "youtube", key: m[1], canonical: pending.canonical, needsResolve: false, quality: Number(m[2]) };
+  await processRequest(env, { ...ev, mid: pending.req_mid }, req, isOwner, { statusMid: pending.ask_mid });
+}
+
 // Returns true when the event was consumed (a downloader request or an owner command); false lets art see it.
 export async function handleDlGroup(env, ctx, ev) {
   if (env.RUBIKA_DL_INTAKE === "off" || !env.DB || !env.RUBIKA_TOKEN) return false;
@@ -299,6 +337,14 @@ export async function handleDlGroup(env, ctx, ev) {
   if (ev.kind !== "text" || !ev.mid || !ev.sender || !safeEqual(ev.chat, group)) return false;
   const text = String(ev.text || "").trim();
   if (!text.startsWith("/")) {
+    const yes = parseYesNo(text);
+    if (yes !== null) {
+      await ensureDlTables(env);
+      const pendingLower = await takePendingAnswer(env, ev, "lowerquality");
+      if (!pendingLower) return false;
+      ctx.waitUntil(finishLower(env, ev, pendingLower, yes).catch(() => {}));
+      return true;
+    }
     const answer = parseQualityAnswer(text);
     if (answer === null) return false;
     await ensureDlTables(env);

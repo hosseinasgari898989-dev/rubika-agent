@@ -14,7 +14,7 @@ concurrency:
 jobs:
   download:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 120
     env:
       AGENT_API_BASE_URL: https://rubika-agent.h98609294.workers.dev
       AGENT_API_TOKEN: ${{ secrets.AGENT_API_TOKEN }}
@@ -23,6 +23,7 @@ jobs:
       YT_COOKIES: ${{ secrets.YT_COOKIES }}
       RUBIKA_DL_MAX_MB: ${{ vars.RUBIKA_DL_MAX_MB || '' }}
       RUBIKA_DL_LINK_MAX_MB: ${{ vars.RUBIKA_DL_LINK_MAX_MB || '' }}
+      RUBIKA_DL_MAX_MIN: ${{ vars.RUBIKA_DL_MAX_MIN || '' }}
       MEGA_EMAIL: ${{ secrets.MEGA_EMAIL }}
       MEGA_PASSWORD: ${{ secrets.MEGA_PASSWORD }}
     steps:

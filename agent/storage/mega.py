@@ -43,14 +43,14 @@ class MegaStorage:
         self.timeout_seconds = timeout_seconds
         self.timings = {"mega_calls": 0, "mega_ms": 0.0}
 
-    def _run(self, args: Sequence[str]) -> str:
+    def _run(self, args: Sequence[str], *, timeout_seconds: int | None = None) -> str:
         try:
             self.timings["mega_calls"] += 1
             started = time.perf_counter()
             try:
                 result = self.runner(
                     list(args), capture_output=True, text=True,
-                    timeout=self.timeout_seconds, check=False,
+                    timeout=self.timeout_seconds if timeout_seconds is None else timeout_seconds, check=False,
                 )
             finally:
                 self.timings["mega_ms"] += (time.perf_counter() - started) * 1000.0
@@ -107,7 +107,7 @@ class MegaStorage:
             raise MegaStorageError("local_file_missing_or_empty")
         filename = self._safe_name(path.name)
         remote_dir = self.ensure_directory(relative_dir)
-        self._run(["mega-put", str(path), remote_dir + "/"])
+        self._run(["mega-put", str(path), remote_dir + "/"], timeout_seconds=max(self.timeout_seconds, 3600))
         return remote_dir.rstrip("/") + "/" + filename
 
     def download(self, remote_path: str, destination_dir: str | Path) -> Path:

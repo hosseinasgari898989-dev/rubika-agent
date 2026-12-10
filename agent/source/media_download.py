@@ -50,8 +50,15 @@ def max_bytes(env: dict) -> int:
 def link_bytes(env: dict) -> int:
     """Files above max_bytes (Rubika limit) but up to this size are posted as a temporary MEGA link."""
     raw = env.get("RUBIKA_DL_LINK_MAX_MB", "")
-    mb = int(raw) if raw.isdigit() else 300
-    return min(1000, max(max_bytes(env) // (1024 * 1024), mb)) * 1024 * 1024
+    mb = int(raw) if raw.isdigit() else 3000
+    return min(3000, max(max_bytes(env) // (1024 * 1024), mb)) * 1024 * 1024
+
+
+def max_duration(env: dict) -> int:
+    """Longest video in seconds; GitHub variable RUBIKA_DL_MAX_MIN (minutes, 1-180, default 10)."""
+    raw = env.get("RUBIKA_DL_MAX_MIN", "")
+    minutes = int(raw) if raw.isdigit() else 10
+    return min(180, max(1, minutes)) * 60
 
 
 def valid_url(url: str) -> bool:
@@ -89,7 +96,7 @@ def download(url: str, workdir: str, env: dict, quality: int = 480) -> tuple[str
     """Returns (video_path, video_id, error_code). error_code is '' on success."""
     command = [
         sys.executable, "-m", "yt_dlp", "--no-playlist", "--no-warnings", "--socket-timeout", "20", "--retries", "2",
-        "--max-filesize", str(link_bytes(env)), "--match-filter", "duration<=?" + str(MAX_DURATION_SECONDS),
+        "--max-filesize", str(link_bytes(env)), "--match-filter", "duration<=?" + str(max_duration(env)),
         "-f", yt_format(quality) if is_youtube(url) else DEFAULT_FORMAT, "--merge-output-format", "mp4",
         "--print-to-file", "%(id)s", os.path.join(workdir, "id.txt"),
         "--print-to-file", "%(format_id)s %(height)s %(vcodec)s", os.path.join(workdir, "fmt.txt"),
@@ -111,7 +118,7 @@ def download(url: str, workdir: str, env: dict, quality: int = 480) -> tuple[str
             command += ["--cookies", yt_path]
     command += ["--", url]
     try:
-        result = subprocess.run(command, capture_output=True, text=True, timeout=300)
+        result = subprocess.run(command, capture_output=True, text=True, timeout=1800)
     except subprocess.TimeoutExpired:
         return None, None, "download_failed"
     videos = sorted(glob.glob(os.path.join(workdir, "video.*")))
@@ -219,7 +226,7 @@ def try_send(env: dict, item: dict, token: str, path: str, mark, state: dict) ->
     return True
 
 
-def send_link(env: dict, item: dict, video: str, mark, sending: bool = False, reason: str = "too_large") -> str:
+def send_link(env: dict, item: dict, video: str, mark, sending: bool = False, reason: str = "link_unavailable") -> str:
     """MEGA upload + public link; the Worker posts it and the cleanup (started by the Worker cron) deletes the file later."""
     if not sending and not mark({"status": "sending"}).get("updated"):
         return "job_no_longer_running"
@@ -255,15 +262,7 @@ def process(env: dict, item: dict) -> str:
     with tempfile.TemporaryDirectory(prefix="dl") as workdir:
         quality = yt_quality(item)
         video, video_id, error = download(url, workdir, env, quality)
-        if error == "too_large" and is_youtube(url) and quality > 360:
-            lower = 480 if quality == 720 else 360
-            print("dl_quality_fallback", quality, "->", lower, flush=True)
-            for stale in glob.glob(os.path.join(workdir, "video.*")) + glob.glob(os.path.join(workdir, "*.txt")):
-                try:
-                    os.remove(stale)
-                except OSError:
-                    pass
-            video, video_id, error = download(url, workdir, env, lower)
+        # The Worker asks the member before any lower-quality retry for an oversized YouTube video.
         if error == "photo_post" and not is_youtube(url):
             return send_photos(env, item, url, workdir, mark)
         if error or not video:
