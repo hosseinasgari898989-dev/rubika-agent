@@ -91,6 +91,46 @@ def classify(stderr: str) -> str:
     return "download_failed"
 
 
+FORMAT_PART_RE = re.compile(r"^video\.f[A-Za-z0-9_-]+\.[A-Za-z0-9]+$")  # unmerged yt-dlp stream, e.g. video.f298.mp4
+
+
+def describe_files(workdir: str) -> str:
+    """Names and sizes of the downloaded video files (for the run log)."""
+    parts = []
+    for path in sorted(glob.glob(os.path.join(workdir, "video.*")))[:20]:
+        try:
+            parts.append("%s=%d" % (os.path.basename(path), os.path.getsize(path)))
+        except OSError:
+            continue
+    return " ".join(parts) or "none"
+
+
+def pick_video(workdir: str) -> str | None:
+    """The finished file only: video.mp4 (merged) or a single-file download. Never an unmerged video.fNNN.* stream."""
+    merged = os.path.join(workdir, "video.mp4")
+    if os.path.isfile(merged):
+        return merged
+    others = sorted(
+        path for path in glob.glob(os.path.join(workdir, "video.*"))
+        if not FORMAT_PART_RE.fullmatch(os.path.basename(path)) and not path.endswith((".part", ".ytdl"))
+    )
+    return others[0] if others else None
+
+
+def probe_streams(path: str) -> set[str] | None:
+    """Stream kinds inside the file, e.g. {"video", "audio"}; None when ffprobe is missing or fails."""
+    try:
+        result = subprocess.run(
+            ["ffprobe", "-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0", path],
+            capture_output=True, text=True, timeout=60,
+        )
+    except (subprocess.TimeoutExpired, OSError):
+        return None
+    if result.returncode != 0:
+        return None
+    return {line.strip().split(",")[0] for line in result.stdout.splitlines() if line.strip()}
+
+
 def download(url: str, workdir: str, env: dict, quality: int = 480) -> tuple[str | None, str | None, str]:
     """Returns (video_path, video_id, error_code). error_code is '' on success."""
     command = [
@@ -120,14 +160,18 @@ def download(url: str, workdir: str, env: dict, quality: int = 480) -> tuple[str
         result = subprocess.run(command, capture_output=True, text=True, timeout=1800)
     except subprocess.TimeoutExpired:
         return None, None, "download_failed"
-    videos = sorted(glob.glob(os.path.join(workdir, "video.*")))
-    video = next((path for path in videos if path.endswith(".mp4")), videos[0] if videos else None)
+    print("dl_files", describe_files(workdir), flush=True)
+    video = pick_video(workdir)
     if not video:
         tail = (result.stderr or "")[-400:].replace("\n", " | ")
         print("yt_dlp_failed exit=%s tail=%s" % (result.returncode, tail), flush=True)
         return None, None, classify(result.stderr)
     if os.path.getsize(video) > link_bytes(env) or os.path.getsize(video) == 0:
         return None, None, "too_large"
+    streams = probe_streams(video)
+    print("dl_streams", ",".join(sorted(streams)) if streams is not None else "unknown", flush=True)
+    if is_youtube(url) and streams is not None and "audio" not in streams:
+        return None, None, "no_audio"  # never send a silent YouTube file
     try:
         with open(os.path.join(workdir, "fmt.txt"), encoding="utf-8") as handle:
             print("dl_format", handle.read().strip().replace("\n", " | ")[:120], flush=True)
