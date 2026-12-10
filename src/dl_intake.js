@@ -3,6 +3,7 @@
 // replies with a status message and dispatches the GitHub Actions workflow media-download.yml (step 3 builds it).
 // Only tiny operational rows live in D1 (jobs, cache of Rubika file_ids, per-member limit). No media is stored.
 import { parseDownloadRequest, parseQualityAnswer } from "./dl_links.js";
+import { expirePendingQuestions } from "./dl_cron.js";
 
 const RUBIKA_API = "https://botapi.rubika.ir/v3";
 const DEFAULT_GROUP = "g0HOrsP0541eac40b98b1ac48a542eac";
@@ -239,8 +240,18 @@ export async function savePending(env, ev, kind, req, askMid) {
 
 export async function takePendingAnswer(env, ev, kind, now = Date.now()) {
   await ensureDlTables(env);
-  const row = await env.DB.prepare("SELECT ask_mid FROM dl_pending WHERE chat_id = ? AND sender = ? AND kind = ? AND created_at > ?").bind(ev.chat, ev.sender, kind, now - PENDING_MS).first();
+  const row = await env.DB.prepare("SELECT ask_mid, chat_id, created_at FROM dl_pending WHERE chat_id = ? AND sender = ? AND kind = ?").bind(ev.chat, ev.sender, kind).first();
   if (!row) return null;
+  if (Number(row.created_at) <= now - PENDING_MS) {
+    const expired = await env.DB.prepare("DELETE FROM dl_pending WHERE chat_id = ? AND sender = ? AND kind = ? AND ask_mid IS ? AND created_at = ? RETURNING chat_id, ask_mid")
+      .bind(ev.chat, ev.sender, kind, row.ask_mid, row.created_at).first();
+    if (expired?.ask_mid) {
+      try {
+        await rb(env, "editMessageText", { chat_id: expired.chat_id, message_id: expired.ask_mid, text: PENDING_EXPIRED_TEXT });
+      } catch {}
+    }
+    return null;
+  }
   if (ev.replyTo && String(ev.replyTo) !== String(row.ask_mid)) return null; // a reply to somebody else's message is not an answer
   return env.DB.prepare("DELETE FROM dl_pending WHERE chat_id = ? AND sender = ? AND kind = ? RETURNING key, platform, canonical, needs_resolve, req_mid, ask_mid").bind(ev.chat, ev.sender, kind).first();
 }
@@ -263,6 +274,7 @@ export async function videoPossible(env, ev, req, isOwner) {
 }
 
 async function askQuality(env, ev, req, isOwner) {
+  void expirePendingQuestions(env).catch(() => {});
   await ensureDlTables(env);
   if (!(await videoPossible(env, ev, req, isOwner))) return processRequest(env, ev, { ...req, quality: 480 }, isOwner); // shows the right refusal
   const askMid = await sendQuestion(env, ev, "🎞 کیفیت ویدیو را بنویس (فقط عدد): ۳۶۰ یا ۴۸۰ یا ۷۲۰\nروی همین پیام ریپلای کن.\n⏱ تا ۳ دقیقه فرصت داری.");
