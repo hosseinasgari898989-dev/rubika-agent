@@ -11,10 +11,12 @@ from agent.storage.mega import MegaStorage, MegaStorageError
 class FakeRunner:
     def __init__(self):
         self.calls = []
+        self.timeouts = []
         self.existing = {"/Rubika-Agent"}
 
     def __call__(self, args, **kwargs):
         self.calls.append(args)
+        self.timeouts.append(kwargs.get("timeout"))
         command = args[0]
         target = args[-1]
         if command == "mega-ls":
@@ -77,6 +79,17 @@ class MegaSafetyTests(unittest.TestCase):
         client = MegaStorage(runner=FakeRunner())
         with self.assertRaises(ValueError):
             client.export_link("/outside/video.mp4")
+
+    def test_upload_timeout_is_3600_and_other_commands_keep_180(self):
+        fake = FakeRunner()
+        client = MegaStorage(runner=fake)
+        with tempfile.TemporaryDirectory() as folder:
+            file = Path(folder) / "sample.mp4"
+            file.write_bytes(b"safe demo")
+            client.upload(file, "staging")
+        command_timeouts = [(args[0], timeout) for args, timeout in zip(fake.calls, fake.timeouts)]
+        self.assertEqual([timeout for command, timeout in command_timeouts if command == "mega-put"], [3600])
+        self.assertTrue(all(timeout == 180 for command, timeout in command_timeouts if command != "mega-put"))
 
     def test_storage_adapter_uses_cli_and_does_not_pass_credentials_as_arguments(self):
         fake = FakeRunner()

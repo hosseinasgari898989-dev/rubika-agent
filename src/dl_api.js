@@ -1,7 +1,7 @@
 // Worker API used by the Python downloader (GitHub Actions media-download.yml). Bearer AGENT_API_TOKEN.
 // /api/dl/next  -> claims one queued job (queued -> running)
 // /api/dl/mark  -> sending | done | failed | uncertain (the Worker edits/deletes the group status message)
-import { ensureDlTables } from "./dl_intake.js";
+import { askLowerQuality, ensureDlTables } from "./dl_intake.js";
 
 const RUBIKA_API = "https://botapi.rubika.ir/v3";
 const WINDOW_MS = 30 * 60 * 1000;
@@ -15,6 +15,7 @@ const json = (body, status = 200) => new Response(JSON.stringify(body), { status
 
 const FAIL_TEXT = {
   too_large: "❌ حجم این ویدیو بیش از حد مجاز است.",
+  link_unavailable: "❌ ساخت لینک دانلود الان ممکن نیست؛ کمی بعد دوباره امتحان کن.",
   send_failed: "❌ ارسال ویدیو انجام نشد؛ کمی بعد دوباره امتحان کن.",
   too_long: "❌ این ویدیو بیش از حد طولانی است.",
   login_required: "❌ این ویدیو خصوصی است یا اینستاگرام اجازهٔ دانلود نداد؛ بعداً دوباره امتحان کن.",
@@ -108,9 +109,14 @@ export async function handleDlApi(request, env) {
     }
     if (status === "failed") {
       const code = /^[a-z_]{1,40}$/.test(String(body.error || "")) ? String(body.error) : "download_failed";
-      const row = await env.DB.prepare("UPDATE dl_jobs SET status = 'failed', error = ?, done_at = ? WHERE id = ? AND status = 'running' RETURNING chat_id, status_mid, sender, platform, reply_mid").bind(code, now, id).first();
+      const row = await env.DB.prepare("UPDATE dl_jobs SET status = 'failed', error = ?, done_at = ? WHERE id = ? AND status = 'running' RETURNING chat_id, status_mid, sender, platform, reply_mid, key, canonical").bind(code, now, id).first();
       if (!row) return json({ ok: true, updated: false });
       await env.DB.prepare("UPDATE dl_members SET last_at = 0 WHERE user_guid = ?").bind(row.platform === "youtube" ? "yt|" + row.sender : row.sender).run(); // nothing was posted: the member may retry
+      if (code === "too_large" && row.platform === "youtube") {
+        let asked = false;
+        try { asked = await askLowerQuality(env, row); } catch { asked = false; }
+        if (asked) return json({ ok: true, updated: true });
+      }
       await editStatus(env, row, FAIL_TEXT[code] || FAIL_DEFAULT);
       return json({ ok: true, updated: true });
     }

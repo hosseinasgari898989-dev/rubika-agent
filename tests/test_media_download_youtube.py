@@ -25,24 +25,32 @@ class YoutubeTests(unittest.TestCase):
         self.assertEqual(md.yt_quality({}), 480)
         self.assertIn("[height<=360]", md.yt_format(360))
 
-    def test_process_fallback_ladder(self):
-        env = {"AGENT_API_BASE_URL": "https://w.example", "AGENT_API_TOKEN": "t" * 40, "RUBIKA_TOKEN": "r" * 32}
+    def test_process_marks_too_large_failed_after_one_download(self):
         url = "https://www.youtube.com/watch?v=abcdefghijk"
-        for start, expected in ((720, [720, 480]), (480, [480, 360]), (360, [360])):
+        for start in (720, 480, 360):
             with self.subTest(start=start):
-                calls = []
+                env = {"AGENT_API_BASE_URL": "https://w.example", "AGENT_API_TOKEN": "t" * 40, "RUBIKA_TOKEN": "r" * 32}
+                job_id = id(env)
+                qualities = []
 
                 def too_large(download_url, workdir, download_env, quality=480):
-                    calls.append(quality)
+                    qualities.append(quality)
                     return None, None, "too_large"
 
-                item = {"id": 91, "key": "yt:abcdefghijk:" + str(start), "url": url, "chat_id": "g0X", "reply_mid": "m1"}
-                with mock.patch.object(md, "_api", return_value={"ok": True, "updated": True}) as api:
-                    with mock.patch.object(md, "download", side_effect=too_large):
-                        self.assertEqual(md.process(env, item), "too_large")
-                self.assertEqual(calls, expected)
-                self.assertEqual(api.call_args_list[-1].args[1:], ("/api/dl/mark", {"id": 91, "status": "failed", "error": "too_large"}))
-
+                chat_id = "test-chat-" + str(job_id)
+                reply_mid = "test-reply-" + str(job_id)
+                item = {"id": job_id, "key": "yt:abcdefghijk:" + str(start), "url": url, "chat_id": chat_id, "reply_mid": reply_mid}
+                with (
+                    mock.patch.object(md, "_api", return_value={"ok": True, "updated": True}) as api,
+                    mock.patch.object(md, "download", side_effect=too_large),
+                ):
+                    self.assertEqual(md.process(env, item), "too_large")
+                    self.assertEqual(qualities, [start])
+                    self.assertEqual(len(api.call_args_list), 1)
+                    self.assertEqual(
+                        api.call_args_list[0].args[1:],
+                        ("/api/dl/mark", {"id": job_id, "status": "failed", "error": "too_large"}),
+                    )
 
 if __name__ == "__main__":
     unittest.main()

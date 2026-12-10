@@ -45,10 +45,16 @@ class HelpersTest(unittest.TestCase):
         self.assertEqual(md.max_bytes({}), 40 * 1024 * 1024)
         self.assertEqual(md.max_bytes({"RUBIKA_DL_MAX_MB": "500"}), 100 * 1024 * 1024)
         self.assertEqual(md.max_bytes({"RUBIKA_DL_MAX_MB": "1"}), 5 * 1024 * 1024)
-        self.assertEqual(md.link_bytes({}), 300 * 1024 * 1024)
+        self.assertEqual(md.link_bytes({}), 3000 * 1024 * 1024)
         self.assertEqual(md.link_bytes({"RUBIKA_DL_LINK_MAX_MB": "125"}), 125 * 1024 * 1024)
         self.assertEqual(md.link_bytes({"RUBIKA_DL_LINK_MAX_MB": "20"}), 40 * 1024 * 1024)
-        self.assertEqual(md.link_bytes({"RUBIKA_DL_LINK_MAX_MB": "2000"}), 1000 * 1024 * 1024)
+        self.assertEqual(md.link_bytes({"RUBIKA_DL_LINK_MAX_MB": "9000"}), 3000 * 1024 * 1024)
+        self.assertEqual(md.link_bytes({"RUBIKA_DL_MAX_MB": "40", "RUBIKA_DL_LINK_MAX_MB": "10"}), 40 * 1024 * 1024)
+        self.assertEqual(md.max_duration({}), 600)
+        self.assertEqual(md.max_duration({"RUBIKA_DL_MAX_MIN": "30"}), 1800)
+        self.assertEqual(md.max_duration({"RUBIKA_DL_MAX_MIN": "999"}), 10800)
+        self.assertEqual(md.max_duration({"RUBIKA_DL_MAX_MIN": "0"}), 60)
+        self.assertEqual(md.max_duration({"RUBIKA_DL_MAX_MIN": "x"}), 600)
 
 
 class ProcessTest(unittest.TestCase):
@@ -89,6 +95,24 @@ class ProcessTest(unittest.TestCase):
         with mock.patch.object(md, "download", return_value=(None, None, "login_required")):
             self.assertEqual(md.process(ENV, ITEM), "login_required")
         self.assertEqual(self.rec.marks, [{"id": 7, "status": "failed", "error": "login_required"}])
+
+    def test_too_large_download_is_failed_without_quality_retry(self):
+        item = dict(ITEM, key="yt:abcdefghijk:720", url="https://www.youtube.com/watch?v=abcdefghijk")
+        item["id"] = id(item)
+        qualities = []
+        def too_large(url, workdir, env, quality=480):
+            qualities.append(quality)
+            return None, None, "too_large"
+        with (
+            mock.patch.object(md, "download", side_effect=too_large),
+            mock.patch.object(md, "send_link") as send_link,
+            mock.patch.object(md, "compress_video") as compress,
+        ):
+            self.assertEqual(md.process(ENV, item), "too_large")
+            self.assertEqual(qualities, [720])
+            send_link.assert_not_called()
+            compress.assert_not_called()
+        self.assertEqual(self.rec.marks, [{"id": item["id"], "status": "failed", "error": "too_large"}])
 
     def test_upload_failure_falls_back_to_mega_link(self):
         def fake_download(url, workdir, env, quality=480):
@@ -142,7 +166,20 @@ class ProcessTest(unittest.TestCase):
             self.assertTrue(md.process(ENV, ITEM).startswith("link_failed:"))
             logout.assert_called_once()
         self.assertEqual([m["status"] for m in self.rec.marks], ["sending", "link_failed"])
-        self.assertEqual(self.rec.marks[-1]["reason"], "too_large")
+        self.assertEqual(self.rec.marks[-1]["reason"], "link_unavailable")
+
+    def test_send_link_default_failure_reason_is_link_unavailable(self):
+        marks = []
+        def mark(payload):
+            marks.append(payload)
+            return {"ok": True, "updated": True}
+        with (
+            mock.patch.object(md.dl_mega_link, "ensure_megacmd", return_value=False),
+            mock.patch.object(md.dl_mega_link, "logout"),
+        ):
+            result = md.send_link(ENV, ITEM, "unused-video.mp4", mark)
+        self.assertTrue(result.startswith("link_failed:"))
+        self.assertEqual(marks[-1], {"status": "link_failed", "reason": "link_unavailable"})
 
     def test_video_attempt_ladder_then_link(self):
         def fake_download(url, workdir, env, quality=480):
@@ -335,6 +372,7 @@ class DownloadTest(unittest.TestCase):
             for name, data in files.items():
                 open(workdir + "/" + name, "wb").write(data)
             fake_run.command = command
+            self.last_kwargs = kwargs
             return mock.Mock(stderr=stderr, returncode=0)
         with mock.patch.object(md.subprocess, "run", fake_run):
             return md.download(url, workdir, env or {}), fake_run.command
@@ -347,6 +385,34 @@ class DownloadTest(unittest.TestCase):
         self.assertTrue(path.endswith("video.mp4"))
         self.assertEqual(cmd[-2:], ["--", "https://www.instagram.com/reel/ABCDE12345/"])
         self.assertNotIn("--cookies", cmd)
+
+    def test_download_timeout_is_1800_seconds(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            self._run(d, {"video.mp4": b"v"})
+        self.assertEqual(self.last_kwargs["timeout"], 1800)
+
+    def test_duration_filter_uses_configured_limit(self):
+        import tempfile
+        env = {"RUBIKA_DL_MAX_MIN": "30"}
+        with tempfile.TemporaryDirectory() as d:
+            (_path, _vid, _err), command = self._run(d, {"video.mp4": b"v"}, env=env)
+        index = command.index("--match-filter")
+        self.assertEqual(command[index + 1], "duration<=?" + str(md.max_duration(env)))
+
+    def test_compress_video_timeout_remains_300_seconds(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            source = d + "/video.mp4"
+            open(source, "wb").write(b"video")
+            captured = {}
+            def fake_run(command, **kwargs):
+                open(command[-1], "wb").write(b"compressed")
+                captured.update(kwargs)
+                return mock.Mock(returncode=0)
+            with mock.patch.object(md.subprocess, "run", fake_run):
+                self.assertTrue(md.compress_video(source, d))
+                self.assertEqual(captured["timeout"], 300)
 
     def test_max_filesize_uses_link_bytes(self):
         import tempfile

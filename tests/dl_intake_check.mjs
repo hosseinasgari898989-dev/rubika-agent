@@ -195,15 +195,33 @@ const jobs = (env) => env.DB.db.prepare("SELECT * FROM dl_jobs ORDER BY id").all
   await send(env, ev(IG("OWN6666666"), OWNER));
   assert.equal(jobs(env).length, 4); assert.match(texts().pop(), /سقف دانلود امروز/);
 }
-// 17. Stale active jobs expire and their status message is edited.
+// 17. Queued jobs expire after 30 minutes; running jobs use claim age and survive up to 110 minutes.
 {
-  const env = await fresh(); await on(env);
-  await send(env, ev("/"));
-  env.DB.db.prepare("INSERT INTO dl_jobs(key,platform,canonical,chat_id,reply_mid,sender,status,status_mid,created_at) VALUES('ig:OLD1234567','instagram','c',?, 'm0','u0Z','running','st0',?)").run(GROUP, Date.now() - 31 * 60000);
+  const env = await fresh(); await on(env); await ensureDlTables(env);
+  const now = Date.now();
+  const addAgeJob = (status, createdAgeMs, claimedAgeMs) => {
+    const source = ev("/");
+    const key = "expiry-" + status + "-" + source.mid;
+    const statusMid = "status-" + source.mid;
+    env.DB.db.prepare("INSERT INTO dl_jobs(key,platform,canonical,chat_id,reply_mid,sender,status,status_mid,created_at,claimed_at) VALUES(?,?,?,?,?,?,?,?,?,?)")
+      .run(key, "instagram", "https://www.instagram.com/reel/ABCDE12345/", GROUP, source.mid, source.sender, status, statusMid,
+        now - createdAgeMs, claimedAgeMs == null ? null : now - claimedAgeMs);
+    return { key, statusMid };
+  };
+  const runningClaimed40m = addAgeJob("running", 3 * 60 * 60 * 1000, 40 * 60 * 1000);
+  const runningClaimed111m = addAgeJob("running", 3 * 60 * 60 * 1000, 111 * 60 * 1000);
+  const queuedCreated31m = addAgeJob("queued", 31 * 60 * 1000, null);
+
   await send(env, ev(IG("NEW1234567")));
-  assert.equal(env.DB.db.prepare("SELECT status FROM dl_jobs WHERE key='ig:OLD1234567'").get().status, "expired");
-  assert.ok(rubika("editMessageText").some((c) => c.body.message_id === "st0"));
-  assert.equal(jobs(env).length, 2);
+
+  const jobStatus = (key) => env.DB.db.prepare("SELECT status FROM dl_jobs WHERE key=?").get(key).status;
+  assert.equal(jobStatus(runningClaimed40m.key), "running");
+  assert.equal(jobStatus(runningClaimed111m.key), "expired");
+  assert.equal(jobStatus(queuedCreated31m.key), "expired");
+  const editedIds = rubika("editMessageText").map((c) => c.body.message_id).sort();
+  assert.deepEqual(editedIds, [runningClaimed111m.statusMid, queuedCreated31m.statusMid].sort());
+  assert.equal(editedIds.includes(runningClaimed40m.statusMid), false);
+  assert.equal(jobs(env).length, 4);
 }
 // 18. Status text.
 {

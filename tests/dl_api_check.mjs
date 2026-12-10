@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { handleDlApi } from "../src/dl_api.js";
 import { runDlLinkCleanupDispatch } from "../src/dl_cron.js";
-import { resetDlTablesFlagForTests } from "../src/dl_intake.js";
+import { handleDlGroup, LOWER_QUALITY_CANCEL_TEXT, PENDING_EXPIRED_TEXT, lowerQualityQuestionText, resetDlTablesFlagForTests } from "../src/dl_intake.js";
+import { handleSongGroup, resetSongTablesForTests } from "../src/song_intake.js";
 
 const TOKEN = "t".repeat(40);
 const DL_API_SOURCE = readFileSync(new URL("../src/dl_api.js", import.meta.url), "utf8");
@@ -36,12 +37,34 @@ function makeDB() {
   return { db, prepare, async batch(stmts) { for (const s of stmts) s._run(); return []; } };
 }
 let calls = [];
-globalThis.fetch = async (url, opts) => { calls.push({ method: String(url).split("/").pop(), url: String(url), body: JSON.parse(opts.body) }); return new Response(JSON.stringify({ status: "OK", data: {} }), { status: 200 }); };
-const rubika = (m) => calls.filter((c) => c.method === m);
+let generatedMessageId = 0;
+let generatedEventId = 0;
+let failedRubikaMethods = new Set();
+const nextTestId = (prefix) => prefix + "-" + (++generatedEventId);
+globalThis.fetch = async (url, opts) => {
+  const urlText = String(url);
+  const parsed = new URL(urlText);
+  const method = parsed.pathname.split("/").pop();
+  let data = {};
+  if (parsed.hostname === "botapi.rubika.ir" && method === "sendMessage") {
+    data = { message_id: "rubika-message-" + (++generatedMessageId) };
+  }
+  calls.push({ method, url: urlText, body: JSON.parse(opts.body), data });
+  if (parsed.hostname === "botapi.rubika.ir" && failedRubikaMethods.has(method)) {
+    return new Response(JSON.stringify({ status: "ERROR", data }), { status: 200 });
+  }
+  return new Response(JSON.stringify({ status: "OK", data }), { status: 200 });
+};
+const rubika = (m) => calls.filter((c) => c.method === m && new URL(c.url).hostname === "botapi.rubika.ir");
 
 async function fresh() {
-  resetDlTablesFlagForTests(); calls = [];
-  const env = { DB: makeDB(), RUBIKA_TOKEN: "x".repeat(32), AGENT_API_TOKEN: TOKEN };
+  resetDlTablesFlagForTests();
+  resetSongTablesForTests();
+  calls = [];
+  generatedMessageId = 0;
+  generatedEventId = 0;
+  failedRubikaMethods = new Set();
+  const env = { DB: makeDB(), RUBIKA_TOKEN: "x".repeat(32), AGENT_API_TOKEN: TOKEN, GITHUB_DISPATCH_TOKEN: "gh-test" };
   await handleDlApi(req("/api/dl/next", {}), env); // creates the tables
   return env;
 }
@@ -49,10 +72,36 @@ const req = (path, body, auth = "Bearer " + TOKEN, method = "POST") => new Reque
 const call = async (env, path, body) => { const r = await handleDlApi(req(path, body), env); return { status: r.status, body: await r.json() }; };
 const addJob = (env, over = {}) => {
   const result = env.DB.db.prepare("INSERT INTO dl_jobs(key,platform,canonical,needs_resolve,chat_id,reply_mid,status_mid,sender,status,created_at,claimed_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)")
-    .run(over.key || "ig:ABCDE12345", over.platform || "instagram", over.canonical || "https://www.instagram.com/reel/ABCDE12345/", over.needs ?? 0, "g0X", over.reply_mid || "m1", Object.hasOwn(over, "status_mid") ? over.status_mid : "st1", over.sender || "u0A", over.status || "queued", over.created ?? Date.now(), over.claimed ?? null);
+    .run(over.key || "ig:ABCDE12345", over.platform || "instagram", over.canonical || "https://www.instagram.com/reel/ABCDE12345/", over.needs ?? 0, over.chat_id || "g0X", over.reply_mid || "m1", Object.hasOwn(over, "status_mid") ? over.status_mid : "st1", over.sender || "u0A", over.status || "queued", over.created ?? Date.now(), over.claimed ?? null);
   return Number(result.lastInsertRowid);
 };
 const job = (env, id) => env.DB.db.prepare("SELECT * FROM dl_jobs WHERE id = ?").get(id);
+const GROUP = "g0HOrsP0541eac40b98b1ac48a542eac";
+const memberEvent = (sender, text, replyTo = "") => ({
+  kind: "text", chat: GROUP, mid: nextTestId("answer"), sender, text, replyTo,
+});
+async function passThroughGroupAnswer(env, ev) {
+  const pending = [];
+  const ctx = { waitUntil: (promise) => pending.push(promise) };
+  const songConsumed = await handleSongGroup(env, ctx, ev, null);
+  const dlConsumed = await handleDlGroup(env, ctx, ev);
+  await Promise.all(pending);
+  return { songConsumed, dlConsumed };
+}
+async function makeTooLargeYoutubeQuestion(env, quality = 720) {
+  const sender = nextTestId("member");
+  const replyMid = nextTestId("source");
+  const statusMid = nextTestId("status");
+  const videoId = "abcdefghijk";
+  const key = "yt:" + videoId + ":" + quality;
+  const canonical = "https://www.youtube.com/watch?v=" + videoId;
+  const jobId = addJob(env, { key, platform: "youtube", canonical, chat_id: GROUP, reply_mid: replyMid, status_mid: statusMid, sender });
+  env.DB.db.prepare("INSERT INTO dl_members(user_guid,last_at) VALUES(?,?)").run("yt|" + sender, Date.now());
+  const item = (await call(env, "/api/dl/next", {})).body.item;
+  assert.equal(item.id, jobId);
+  assert.equal((await call(env, "/api/dl/mark", { id: jobId, status: "failed", error: "too_large" })).body.updated, true);
+  return { jobId, sender, replyMid, statusMid, videoId, key, canonical };
+}
 
 // Auth and routing.
 {
@@ -261,6 +310,159 @@ const job = (env, id) => env.DB.db.prepare("SELECT * FROM dl_jobs WHERE id = ?")
   assert.equal(job(env, item.id).error, "too_large");
   assert.equal(rubika("editMessageText").at(-1).body.text, sourceObjectText("too_large"));
 }
+// A 720p too_large YouTube job asks for 480p in the existing status and refunds its throttle.
+{
+  const env = await fresh();
+  const created = await makeTooLargeYoutubeQuestion(env, 720);
+  const pending = env.DB.db.prepare("SELECT * FROM dl_pending WHERE chat_id=? AND sender=? AND kind='lowerquality'")
+    .get(GROUP, created.sender);
+  assert.equal(job(env, created.jobId).status, "failed");
+  assert.equal(job(env, created.jobId).error, "too_large");
+  assert.equal(pending.key, "yt:" + created.videoId + ":480");
+  assert.equal(pending.canonical, created.canonical);
+  assert.equal(pending.req_mid, created.replyMid);
+  assert.equal(pending.ask_mid, created.statusMid);
+  assert.equal(env.DB.db.prepare("SELECT last_at FROM dl_members WHERE user_guid=?").get("yt|" + created.sender).last_at, 0);
+  const edited = rubika("editMessageText").filter(c => c.body.message_id === created.statusMid);
+  assert.equal(edited.length, 1);
+  assert.equal(edited[0].body.text, lowerQualityQuestionText(720, 480));
+  assert.equal(edited.some(c => c.body.text === sourceObjectText("too_large")), false);
+  assert.equal(rubika("sendMessage").length, 0);
+}
+
+// A 480p job offers 360p; 360p, Instagram and TikTok keep the plain failure.
+{
+  const env = await fresh();
+  const created = await makeTooLargeYoutubeQuestion(env, 480);
+  const pending = env.DB.db.prepare("SELECT * FROM dl_pending WHERE sender=? AND kind='lowerquality'").get(created.sender);
+  assert.equal(pending.key, "yt:" + created.videoId + ":360");
+  assert.equal(rubika("editMessageText").at(-1).body.text, lowerQualityQuestionText(480, 360));
+}
+for (const [platform, key, canonical] of [
+  ["youtube", "yt:abcdefghijk:360", "https://www.youtube.com/watch?v=abcdefghijk"],
+  ["instagram", "ig:ABCDE12345", "https://www.instagram.com/reel/ABCDE12345/"],
+  ["tiktok", "tt:7212345678901234567", "https://www.tiktok.com/@a/video/7212345678901234567"],
+]) {
+  const env = await fresh();
+  const sender = nextTestId("member");
+  const statusMid = nextTestId("status");
+  const jobId = addJob(env, { key, platform, canonical, chat_id: GROUP, reply_mid: nextTestId("source"), status_mid: statusMid, sender });
+  const result = await call(env, "/api/dl/next", {});
+  assert.equal(result.body.item.id, jobId);
+  assert.equal((await call(env, "/api/dl/mark", { id: jobId, status: "failed", error: "too_large" })).body.updated, true);
+  assert.equal(env.DB.db.prepare("SELECT COUNT(*) AS c FROM dl_pending WHERE sender=? AND kind='lowerquality'").get(sender).c, 0);
+  assert.equal(rubika("editMessageText").at(-1).body.text, sourceObjectText("too_large"));
+}
+
+// If editing the old status fails, send a reply question and store its generated Rubika message id.
+{
+  const env = await fresh();
+  const sender = nextTestId("member"), replyMid = nextTestId("source"), statusMid = nextTestId("status");
+  const jobId = addJob(env, { key: "yt:abcdefghijk:720", platform: "youtube", canonical: "https://www.youtube.com/watch?v=abcdefghijk", chat_id: GROUP, reply_mid: replyMid, status_mid: statusMid, sender });
+  await call(env, "/api/dl/next", {});
+  failedRubikaMethods = new Set(["editMessageText"]);
+  assert.equal((await call(env, "/api/dl/mark", { id: jobId, status: "failed", error: "too_large" })).body.updated, true);
+  failedRubikaMethods = new Set();
+  const pending = env.DB.db.prepare("SELECT * FROM dl_pending WHERE sender=? AND kind='lowerquality'").get(sender);
+  const question = rubika("sendMessage").at(-1);
+  assert.equal(pending.ask_mid, question.data.message_id);
+  assert.equal(question.body.text, lowerQualityQuestionText(720, 480));
+  assert.equal(question.body.reply_to_message_id, replyMid);
+  assert.notEqual(pending.ask_mid, statusMid);
+}
+
+// If both the status edit and fallback question send fail, one failed send attempt is recorded, no pending question is created, and normal failure text is shown.
+{
+  const env = await fresh();
+  const sender = nextTestId("member"), replyMid = nextTestId("source"), statusMid = nextTestId("status");
+  const jobId = addJob(env, { key: "yt:abcdefghijk:720", platform: "youtube", canonical: "https://www.youtube.com/watch?v=abcdefghijk", chat_id: GROUP, reply_mid: replyMid, status_mid: statusMid, sender });
+  await call(env, "/api/dl/next", {});
+  failedRubikaMethods = new Set(["editMessageText", "sendMessage"]);
+  assert.equal((await call(env, "/api/dl/mark", { id: jobId, status: "failed", error: "too_large" })).body.updated, true);
+  failedRubikaMethods = new Set();
+  assert.equal(env.DB.db.prepare("SELECT COUNT(*) AS c FROM dl_pending WHERE sender=? AND kind='lowerquality'").get(sender).c, 0);
+  assert.equal(rubika("editMessageText").at(-1).body.text, sourceObjectText("too_large"));
+  const failedQuestionSend = rubika("sendMessage");
+  assert.equal(failedQuestionSend.length, 1);
+  assert.equal(failedQuestionSend[0].body.text, lowerQualityQuestionText(720, 480));
+}
+
+// A yes answer is accepted after the song handler declines it and queues the lower quality with original link ids.
+{
+  const env = await fresh();
+  env.DB.db.prepare("INSERT INTO panel_state(key,value) VALUES('dl_enabled','true')").run();
+  const created = await makeTooLargeYoutubeQuestion(env, 720);
+  const pendingQuestion = env.DB.db.prepare("SELECT * FROM dl_pending WHERE sender=? AND kind='lowerquality'").get(created.sender);
+  assert.ok(pendingQuestion);
+  assert.equal(env.DB.db.prepare("SELECT last_at FROM dl_members WHERE user_guid=?").get("yt|" + created.sender).last_at, 0);
+  const answer = memberEvent(created.sender, "بله", pendingQuestion.ask_mid);
+  const result = await passThroughGroupAnswer(env, answer);
+  assert.equal(result.songConsumed, false);
+  assert.equal(result.dlConsumed, true);
+  const lowerJob = env.DB.db.prepare("SELECT * FROM dl_jobs WHERE key=? AND status='queued'").get("yt:" + created.videoId + ":480");
+  assert.ok(lowerJob);
+  assert.equal(lowerJob.reply_mid, created.replyMid);
+  assert.equal(lowerJob.status_mid, pendingQuestion.ask_mid);
+  assert.equal(lowerJob.canonical, created.canonical);
+  assert.ok(env.DB.db.prepare("SELECT last_at FROM dl_members WHERE user_guid=?").get("yt|" + created.sender).last_at > 0);
+  assert.equal(env.DB.db.prepare("SELECT COUNT(*) AS c FROM dl_pending WHERE sender=? AND kind='lowerquality'").get(created.sender).c, 0);
+  assert.ok(rubika("deleteMessage").some(c => c.body.message_id === answer.mid));
+}
+
+// A no answer edits the question to the source-defined cancel text and creates no lower-quality job.
+{
+  const env = await fresh();
+  env.DB.db.prepare("INSERT INTO panel_state(key,value) VALUES('dl_enabled','true')").run();
+  const created = await makeTooLargeYoutubeQuestion(env, 480);
+  const pendingQuestion = env.DB.db.prepare("SELECT * FROM dl_pending WHERE sender=? AND kind='lowerquality'").get(created.sender);
+  const answer = memberEvent(created.sender, "نه", pendingQuestion.ask_mid);
+  const result = await passThroughGroupAnswer(env, answer);
+  assert.equal(result.songConsumed, false);
+  assert.equal(result.dlConsumed, true);
+  assert.equal(env.DB.db.prepare("SELECT COUNT(*) AS c FROM dl_jobs WHERE key=?").get("yt:" + created.videoId + ":360").c, 0);
+  assert.equal(env.DB.db.prepare("SELECT COUNT(*) AS c FROM dl_pending WHERE sender=? AND kind='lowerquality'").get(created.sender).c, 0);
+  assert.equal(rubika("editMessageText").at(-1).body.text, LOWER_QUALITY_CANCEL_TEXT);
+  assert.ok(rubika("deleteMessage").some(c => c.body.message_id === answer.mid));
+}
+
+// Other members and wrong reply targets do nothing; a late correct reply only marks the question expired.
+{
+  const env = await fresh();
+  env.DB.db.prepare("INSERT INTO panel_state(key,value) VALUES('dl_enabled','true')").run();
+  const created = await makeTooLargeYoutubeQuestion(env, 720);
+  const stranger = memberEvent(nextTestId("stranger"), "بله", created.statusMid);
+  const strangerResult = await passThroughGroupAnswer(env, stranger);
+  assert.equal(strangerResult.songConsumed, false);
+  assert.equal(strangerResult.dlConsumed, false);
+  assert.equal(env.DB.db.prepare("SELECT COUNT(*) AS c FROM dl_pending WHERE sender=? AND kind='lowerquality'").get(created.sender).c, 1);
+  const wrong = memberEvent(created.sender, "بله", nextTestId("not-the-question"));
+  const wrongResult = await passThroughGroupAnswer(env, wrong);
+  assert.equal(wrongResult.songConsumed, false);
+  assert.equal(wrongResult.dlConsumed, false);
+  assert.equal(env.DB.db.prepare("SELECT COUNT(*) AS c FROM dl_pending WHERE sender=? AND kind='lowerquality'").get(created.sender).c, 1);
+  env.DB.db.prepare("UPDATE dl_pending SET created_at=? WHERE sender=? AND kind='lowerquality'")
+    .run(Date.now() - 3 * 60 * 1000 - 1, created.sender);
+  const late = memberEvent(created.sender, "بله", created.statusMid);
+  const lateResult = await passThroughGroupAnswer(env, late);
+  assert.equal(lateResult.dlConsumed, false);
+  assert.equal(env.DB.db.prepare("SELECT COUNT(*) AS c FROM dl_pending WHERE sender=? AND kind='lowerquality'").get(created.sender).c, 0);
+  assert.equal(env.DB.db.prepare("SELECT COUNT(*) AS c FROM dl_jobs WHERE key=?").get("yt:" + created.videoId + ":480").c, 0);
+  const expired = rubika("editMessageText").filter(c => c.body.message_id === created.statusMid).at(-1);
+  assert.equal(expired.body.text, PENDING_EXPIRED_TEXT);
+}
+
+// An unavailable MEGA link uses the dedicated source-defined error message.
+{
+  const env = await fresh();
+  const jobId = addJob(env);
+  const item = (await call(env, "/api/dl/next", {})).body.item;
+  await call(env, "/api/dl/mark", { id: item.id, status: "sending" });
+  assert.equal((await call(env, "/api/dl/mark", { id: item.id, status: "link_failed", reason: "link_unavailable" })).body.updated, true);
+  assert.equal(job(env, jobId).error, "link_unavailable");
+  assert.equal(rubika("editMessageText").at(-1).body.text, sourceObjectText("link_unavailable"));
+  assert.equal(/\d/.test(sourceObjectText("too_long")), false);
+}
+
 // Expiry queries return only due, undeleted rows; acknowledgement is idempotent.
 {
   const env = await fresh();
