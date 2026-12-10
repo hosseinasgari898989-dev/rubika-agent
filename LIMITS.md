@@ -9,10 +9,18 @@
 | مهلت اجرای دانلود yt-dlp: **۱۸۰۰ ثانیه** | `agent/source/media_download.py`، تابع `download()`، آرگومان `timeout=1800` در `subprocess.run` | مقدار آرگومان `timeout` همان فراخوانی را تغییر بده. |
 | مهلت فشرده‌سازی ffmpeg: **۳۰۰ ثانیه** | `agent/source/media_download.py`، تابع `compress_video()`، آرگومان `timeout=300` | مقدار آرگومان `timeout` در همان تابع را تغییر بده؛ این مهلت مستقل از timeout دانلود است. |
 | مهلت فرمان `mega-put`: حداقل **۳۶۰۰ ثانیه** | `agent/storage/mega.py`، تابع `upload()`، عبارت `max(self.timeout_seconds, 3600)` | مقدار `3600` را تغییر بده. این حد فقط برای `mega-put` اعمال می‌شود؛ فرمان‌های دیگر از `timeout_seconds` پایه استفاده می‌کنند. |
-| حداکثر زمان workflow دانلود: **۱۲۰ دقیقه** | `.github/workflows/media-download.yml`، مقدار `jobs.download.timeout-minutes` | مقدار `timeout-minutes` را تغییر بده. این فایل در این PR تغییر داده نشده است. |
+| حداکثر زمان workflow دانلود: **۱۲۰ دقیقه** | `.github/workflows/media-download.yml`، مقدار `jobs.download.timeout-minutes` | مقدار `timeout-minutes` را تغییر بده. در این PR از ۲۵ به ۱۲۰ دقیقه تغییر کرد و متغیر `RUBIKA_DL_MAX_MIN` هم به env اضافه شد. |
+| حداکثر دانلود هم‌زمان: **۳ job** | `src/dl_intake.js`، ثابت `MAX_ACTIVE` | مقدار ثابت `MAX_ACTIVE` را تغییر بده. |
+| سقف روزانهٔ دانلود: پیش‌فرض **۴۰**؛ بازهٔ مجاز **۱ تا ۲۰۰**؛ روز از نیمه‌شب UTC آغاز می‌شود (ساعت **۰۳:۳۰ تهران**) | `src/dl_intake.js`، تابع `dailyCap()`؛ متغیر `RUBIKA_DL_DAILY_CAP` | مقدار Repository Variable را تغییر بده؛ مقدار خارج از بازهٔ ۱ تا ۲۰۰ پذیرفته نمی‌شود و پیش‌فرض ۴۰ است. |
+| محدودیت هر عضو: هر **۱۰ دقیقه یک دانلود**؛ یوتیوب هر **۳۰ دقیقه یک بار** با شمارندهٔ جدا؛ مالک معاف است | `src/dl_intake.js`، ثابت‌های `LIMIT_MS` و `YT_LIMIT_MS` | مقدار ثابت‌های `LIMIT_MS` و `YT_LIMIT_MS` را تغییر بده. |
+| حداکثر حجم ارسال مستقیم به روبیکا: پیش‌فرض **۴۰ MB**؛ بازهٔ مجاز **۵ تا ۱۰۰ MB** | `agent/source/media_download.py`، تابع `max_bytes()`؛ متغیر `RUBIKA_DL_MAX_MB` | مقدار Repository Variable را تغییر بده؛ تابع `max_bytes()` مقدار را در بازهٔ ۵ تا ۱۰۰ نگه می‌دارد. |
+| حداکثر تعداد job در هر اجرا: **۳**؛ بودجهٔ زمانی شروع job جدید: **۶۰۰ ثانیه** | `agent/source/media_download.py`، ثابت‌های `MAX_JOBS_PER_RUN` و `RUN_BUDGET_SECONDS` | مقدار ثابت‌های `MAX_JOBS_PER_RUN` و `RUN_BUDGET_SECONDS` را تغییر بده. |
+| عمر لینک موقت MEGA: پیش‌فرض **۶۰ دقیقه**؛ بازهٔ مجاز **۱۰ تا ۱۲۰ دقیقه** | `agent/source/media_download.py`، تابع `send_link()`، مقدار `ttl_minutes`؛ `src/dl_api.js`، clamp مقدار TTL | مقدار `ttl_minutes` در `send_link()` و حدهای clamp یعنی `10` و `120` در `src/dl_api.js` را هماهنگ تغییر بده. |
 | پنجرهٔ jobهای صف‌شده: **۳۰ دقیقه** | `src/dl_intake.js` و `src/dl_api.js`، ثابت `WINDOW_MS` | مقدار هر دو ثابت `WINDOW_MS` را با هم تغییر بده؛ این پنجره برای سن jobهای queued و رفتارهای صف/ارسال وابسته به آن استفاده می‌شود. |
-| مهلت job در حال اجرا پس از claim: **۱۱۰ دقیقه** | `src/dl_intake.js`، ثابت `RUNNING_WINDOW_MS`؛ بر پایهٔ `claimed_at` | مقدار ثابت `RUNNING_WINDOW_MS` را تغییر بده. این پنجره از سن `created_at` مستقل است. |
+| مهلت job در حال اجرا پس از claim: **۱۱۰ دقیقه** | `src/dl_intake.js`، ثابت `RUNNING_WINDOW_MS`؛ بر پایهٔ `claimed_at` | مقدار ثابت `RUNNING_WINDOW_MS` را تغییر بده. این پنجره از سن `created_at` مستقل است. اگر runner وسط کار بمیرد، آن job تا ۱۱۰ دقیقه یکی از ۳ جای فعال را اشغال می‌کند. |
 | مهلت پاسخ به سؤال کیفیت یا کیفیت پایین‌تر: **۳ دقیقه** | `src/dl_intake.js` و `src/dl_cron.js`، ثابت `PENDING_MS` | مقدار هر دو ثابت `PENDING_MS` را با هم تغییر بده تا بررسی هنگام پاسخ و پاک‌سازی زمان‌بندی‌شده هماهنگ بمانند. |
+
+محدودیت‌های آرت و آهنگ در یک PR جداگانه اضافه می‌شوند.
 
 ## نکتهٔ صف
 

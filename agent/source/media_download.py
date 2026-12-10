@@ -22,7 +22,6 @@ ALLOWED_HOSTS = {
 }
 MAX_JOBS_PER_RUN = 3
 RUN_BUDGET_SECONDS = 600
-MAX_DURATION_SECONDS = 600
 VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{5,30}$")
 DEFAULT_FORMAT = "bv*[vcodec^=avc1]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b"
 YT_KEY_RE = re.compile(r"^yt:[A-Za-z0-9_-]{11}:(360|480|720)$")
