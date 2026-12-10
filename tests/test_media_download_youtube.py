@@ -37,7 +37,9 @@ class YoutubeTests(unittest.TestCase):
                     qualities.append(quality)
                     return None, None, "too_large"
 
-                item = {"id": job_id, "key": "yt:abcdefghijk:" + str(start), "url": url, "chat_id": "g0X", "reply_mid": "m1"}
+                chat_id = "test-chat-" + str(job_id)
+                reply_mid = "test-reply-" + str(job_id)
+                item = {"id": job_id, "key": "yt:abcdefghijk:" + str(start), "url": url, "chat_id": chat_id, "reply_mid": reply_mid}
                 with (
                     mock.patch.object(md, "_api", return_value={"ok": True, "updated": True}) as api,
                     mock.patch.object(md, "download", side_effect=too_large),
