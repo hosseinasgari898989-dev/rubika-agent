@@ -73,10 +73,10 @@ class ProcessTest(unittest.TestCase):
         rubika = mock.Mock(side_effect=[{"upload_url": "https://up"}, {"message_id": "x"}])
         with mock.patch.object(md, "download", fake_download), mock.patch.object(md, "_rubika", rubika):
             self.assertEqual(md.process(ENV, ITEM), "sent")
+            self.assertEqual(rubika.call_args_list[0].args[1:], ("requestSendFile", {"type": "Video"}))
+            self.assertEqual(rubika.call_args_list[1].args[1:], ("sendFile", {"chat_id": "g0X", "file_id": "newfid", "reply_to_message_id": "m1"}))
         self.assertEqual([m["status"] for m in self.rec.marks], ["sending", "done"])
         self.assertEqual(self.rec.marks[1], {"id": 7, "status": "done", "file_id": "newfid", "resolved_key": "ig:ABCDE12345"})
-        self.assertEqual(rubika.call_args_list[0].args[1:], ("requestSendFile", {"type": "Video"}))
-        self.assertEqual(rubika.call_args_list[1].args[1:], ("sendFile", {"chat_id": "g0X", "file_id": "newfid", "reply_to_message_id": "m1"}))
 
     def test_invalid_url_never_downloads(self):
         bad = dict(ITEM, url="https://evil.example/x")
@@ -101,9 +101,9 @@ class ProcessTest(unittest.TestCase):
                 mock.patch.object(md.dl_mega_link, "make_link", return_value=("https://mega.nz/file/AbCd1234#" + "a" * 32, "/Rubika-Agent/tmp-links/dl7-12345678.mp4")), \
                 mock.patch.object(md.dl_mega_link, "logout") as logout:
             self.assertEqual(md.process(ENV, ITEM), "sent_link")
+            logout.assert_called_once()
         self.assertEqual([m["status"] for m in self.rec.marks], ["sending", "link"])
         self.assertEqual(self.rec.marks[-1]["remote_path"], "/Rubika-Agent/tmp-links/dl7-12345678.mp4")
-        logout.assert_called_once()
 
     def test_expired_job_is_not_posted(self):
         self.rec.sending_ok = False
@@ -112,7 +112,7 @@ class ProcessTest(unittest.TestCase):
         rubika = mock.Mock(return_value={"upload_url": "https://up"})
         with mock.patch.object(md, "download", fake_download), mock.patch.object(md, "_rubika", rubika):
             self.assertEqual(md.process(ENV, ITEM), "job_no_longer_running")
-        self.assertEqual(rubika.call_count, 1)  # only requestSendFile, never sendFile
+            self.assertEqual(rubika.call_count, 1)  # only requestSendFile, never sendFile
 
     def test_send_failure_falls_back_to_mega_link(self):
         def fake_download(url, workdir, env, quality=480):
@@ -126,9 +126,9 @@ class ProcessTest(unittest.TestCase):
                 mock.patch.object(md.dl_mega_link, "make_link", return_value=("https://mega.nz/file/AbCd1234#" + "a" * 32, "/Rubika-Agent/tmp-links/dl7-12345678.mp4")), \
                 mock.patch.object(md.dl_mega_link, "logout") as logout:
             self.assertEqual(md.process(ENV, ITEM), "sent_link")
+            logout.assert_called_once()
         self.assertEqual([m["status"] for m in self.rec.marks], ["sending", "link"])
         self.assertEqual(self.rec.marks[-1]["remote_path"], "/Rubika-Agent/tmp-links/dl7-12345678.mp4")
-        logout.assert_called_once()
 
     def test_mega_failure_marks_link_failed(self):
         def fake_download(url, workdir, env, quality=480):
@@ -140,9 +140,9 @@ class ProcessTest(unittest.TestCase):
                 mock.patch.object(md.dl_mega_link, "ensure_megacmd", return_value=False), \
                 mock.patch.object(md.dl_mega_link, "logout") as logout:
             self.assertTrue(md.process(ENV, ITEM).startswith("link_failed:"))
+            logout.assert_called_once()
         self.assertEqual([m["status"] for m in self.rec.marks], ["sending", "link_failed"])
         self.assertEqual(self.rec.marks[-1]["reason"], "too_large")
-        logout.assert_called_once()
 
     def test_video_attempt_ladder_then_link(self):
         def fake_download(url, workdir, env, quality=480):
@@ -158,13 +158,13 @@ class ProcessTest(unittest.TestCase):
                 mock.patch.object(md, "_rubika", side_effect=RuntimeError("send failed")) as rubika, \
                 mock.patch.object(md, "send_link", send_link):
             self.assertEqual(md.process(ENV, ITEM), "sent_link")
-        self.assertEqual(len(upload_paths), 4)
-        self.assertEqual(upload_paths[0], upload_paths[1])
-        self.assertEqual(upload_paths[2:], ["compressed.mp4", "compressed.mp4"])
-        self.assertEqual(len([c for c in rubika.call_args_list if c.args[1] == "sendFile"]), 4)
-        compress.assert_called_once()
+            self.assertEqual(len(upload_paths), 4)
+            self.assertEqual(upload_paths[0], upload_paths[1])
+            self.assertEqual(upload_paths[2:], ["compressed.mp4", "compressed.mp4"])
+            self.assertEqual(len([c for c in rubika.call_args_list if c.args[1] == "sendFile"]), 4)
+            compress.assert_called_once()
+            self.assertEqual(send_link.call_args.kwargs, {"sending": True, "reason": "send_failed"})
         self.assertEqual([m["status"] for m in self.rec.marks], ["sending"])
-        self.assertEqual(send_link.call_args.kwargs, {"sending": True, "reason": "send_failed"})
 
     def test_second_attempt_success_posts_again_and_marks_done(self):
         def fake_download(url, workdir, env, quality=480):
@@ -182,25 +182,25 @@ class ProcessTest(unittest.TestCase):
                 mock.patch.object(md, "compress_video") as compress, \
                 mock.patch.object(md, "send_link") as send_link:
             self.assertEqual(md.process(ENV, ITEM), "sent")
+            compress.assert_not_called()
+            send_link.assert_not_called()
         self.assertEqual(send_calls["count"], 2)
         self.assertEqual([m["status"] for m in self.rec.marks], ["sending", "done"])
         self.assertEqual(self.rec.marks[-1]["resolved_key"], "ig:ABCDE12345")
-        compress.assert_not_called()
-        send_link.assert_not_called()
 
     def test_compression_failure_skips_to_mega_link(self):
         def fake_download(url, workdir, env, quality=480):
             return self._download_ok(workdir), None, ""
         send_link = mock.Mock(return_value="sent_link")
         with mock.patch.object(md, "download", fake_download), \
-                mock.patch.object(md, "upload_video", return_value="fid"), \
+                mock.patch.object(md, "upload_video", return_value="fid") as m_upload, \
                 mock.patch.object(md, "_rubika", side_effect=RuntimeError("send failed")), \
                 mock.patch.object(md, "compress_video", return_value=None) as compress, \
                 mock.patch.object(md, "send_link", send_link):
             self.assertEqual(md.process(ENV, ITEM), "sent_link")
-        self.assertEqual(md.upload_video.call_count, 2)
-        compress.assert_called_once()
-        self.assertEqual(send_link.call_args.kwargs, {"sending": True, "reason": "send_failed"})
+            self.assertEqual(m_upload.call_count, 2)
+            compress.assert_called_once()
+            self.assertEqual(send_link.call_args.kwargs, {"sending": True, "reason": "send_failed"})
 
     def test_expired_while_marking_sending_stops_without_more_calls(self):
         self.rec.sending_ok = False
@@ -211,9 +211,9 @@ class ProcessTest(unittest.TestCase):
                 mock.patch.object(md, "_rubika") as rubika, \
                 mock.patch.object(md, "send_link") as send_link:
             self.assertEqual(md.process(ENV, ITEM), "job_no_longer_running")
-        upload.assert_called_once()
-        rubika.assert_not_called()
-        send_link.assert_not_called()
+            upload.assert_called_once()
+            rubika.assert_not_called()
+            send_link.assert_not_called()
 
     def test_videos_over_40_mb_go_directly_to_mega_for_all_platforms(self):
         cases = [
@@ -232,8 +232,8 @@ class ProcessTest(unittest.TestCase):
                         mock.patch.object(md, "send_link", return_value="sent_link") as send_link, \
                         mock.patch.object(md, "_rubika") as rubika:
                     self.assertEqual(md.process(ENV, item), "sent_link")
-                send_link.assert_called_once()
-                rubika.assert_not_called()
+                    send_link.assert_called_once()
+                    rubika.assert_not_called()
 
 
 class PhotoProcessTest(unittest.TestCase):
@@ -261,36 +261,43 @@ class PhotoProcessTest(unittest.TestCase):
         with mock.patch.object(md, "download", return_value=(None, None, "photo_post")), \
                 mock.patch.object(md.media_photos, "fetch_photos", fake_fetch), \
                 mock.patch.object(md, "_rubika", rubika), mock.patch.object(md.time, "sleep"):
-            return md.process(ENV, ITEM)
+            result = md.process(ENV, ITEM)
+            calls = list(rubika.call_args_list)
+            return result, calls
 
     def test_photos_are_sent_one_by_one_and_never_cached(self):
         rubika = mock.Mock(side_effect=[{"upload_url": "https://up"}, {"upload_url": "https://up"}, {"message_id": "a"}, {"message_id": "b"}])
-        self.assertEqual(self._run(rubika), "sent_photos:2")
+        result, calls = self._run(rubika)
+        self.assertEqual(result, "sent_photos:2")
         self.assertEqual([m["status"] for m in self.rec.marks], ["sending", "done"])
         self.assertEqual(self.rec.marks[1], {"id": 7, "status": "done", "file_id": "newfid", "no_cache": True})
-        methods = [c.args[1:] for c in rubika.call_args_list]
+        methods = [c.args[1:] for c in calls]
         self.assertEqual(methods[0], ("requestSendFile", {"type": "Image"}))
         self.assertEqual(methods[2], ("sendFile", {"chat_id": "g0X", "file_id": "newfid", "reply_to_message_id": "m1"}))
         self.assertEqual(len([m for m in methods if m[0] == "sendFile"]), 2)
 
     def test_photo_fetch_error_marks_failed(self):
-        self.assertEqual(self._run(mock.Mock(), fetch_error="unavailable"), "unavailable")
+        result, _calls = self._run(mock.Mock(), fetch_error="unavailable")
+        self.assertEqual(result, "unavailable")
         self.assertEqual(self.rec.marks, [{"id": 7, "status": "failed", "error": "unavailable"}])
 
     def test_photo_upload_failure_is_retryable(self):
-        self.assertTrue(self._run(mock.Mock(side_effect=RuntimeError("x"))).startswith("upload_failed"))
+        result, _calls = self._run(mock.Mock(side_effect=RuntimeError("x")))
+        self.assertTrue(result.startswith("upload_failed"))
         self.assertEqual(self.rec.marks, [{"id": 7, "status": "failed", "error": "upload_failed"}])
 
     def test_photo_send_failure_is_uncertain(self):
         rubika = mock.Mock(side_effect=[{"upload_url": "https://up"}, {"upload_url": "https://up"}, {"message_id": "a"}, RuntimeError("t")])
-        self.assertTrue(self._run(rubika).startswith("send_uncertain"))
+        result, _calls = self._run(rubika)
+        self.assertTrue(result.startswith("send_uncertain"))
         self.assertEqual([m["status"] for m in self.rec.marks], ["sending", "uncertain"])
 
     def test_expired_photo_job_posts_nothing(self):
         self.rec.sending_ok = False
         rubika = mock.Mock(return_value={"upload_url": "https://up"})
-        self.assertEqual(self._run(rubika), "job_no_longer_running")
-        self.assertNotIn("sendFile", [c.args[1] for c in rubika.call_args_list])
+        result, calls = self._run(rubika)
+        self.assertEqual(result, "job_no_longer_running")
+        self.assertNotIn("sendFile", [c.args[1] for c in calls])
 
 
 class RunTest(unittest.TestCase):

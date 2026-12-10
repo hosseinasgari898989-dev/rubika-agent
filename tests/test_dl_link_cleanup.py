@@ -25,9 +25,9 @@ class LinkCleanupTests(unittest.TestCase):
                     mock.patch.object(cleanup.dl_mega_link, "ensure_megacmd") as ensure, \
                     mock.patch.object(cleanup.dl_mega_link, "login") as login:
                 self.assertEqual(cleanup.run(dict(ENV, GITHUB_OUTPUT=str(output)), ["--check"]), 0)
+                ensure.assert_not_called()
+                login.assert_not_called()
             self.assertEqual(output.read_text(), "has_work=true\n")
-            ensure.assert_not_called()
-            login.assert_not_called()
 
     def test_check_writes_false_when_no_expired_links(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -62,11 +62,11 @@ class LinkCleanupTests(unittest.TestCase):
                 mock.patch.object(cleanup.dl_mega_link, "delete_if_present", side_effect=delete) as remove, \
                 mock.patch.object(cleanup.dl_mega_link, "logout") as logout:
             self.assertEqual(cleanup.run(dict(ENV), []), 0)
+            self.assertEqual(remove.call_args_list, [mock.call(REMOTE), mock.call(items[1]["remote_path"])])
+            logout.assert_called_once()
 
-        self.assertEqual(remove.call_args_list, [mock.call(REMOTE), mock.call(items[1]["remote_path"])])
         self.assertEqual([p for p, _ in api_calls], ["/api/dl/expired", "/api/dl/expired_done"])
         self.assertEqual(api_calls[1][1], {"id": 11})
-        logout.assert_called_once()
 
 
 if __name__ == "__main__":
