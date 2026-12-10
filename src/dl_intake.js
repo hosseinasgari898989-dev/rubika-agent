@@ -13,6 +13,7 @@ const YT_LIMIT_MS = 30 * 60 * 1000;
 const PENDING_MS = 3 * 60 * 1000;
 export const PENDING_EXPIRED_TEXT = "⌛ این درخواست منقضی شد؛ اگر هنوز لازم داری دوباره بفرست.";
 const WINDOW_MS = 30 * 60 * 1000;
+const RUNNING_WINDOW_MS = 110 * 60 * 1000;
 const MAX_ACTIVE = 3;
 const DEFAULT_DAILY_CAP = 40;
 const KEEP_MS = 3 * 24 * 3600 * 1000;
@@ -96,7 +97,8 @@ export async function runDlOwnerCommand(env, cmd) {
   const day = new Date().toISOString().slice(0, 10) + "T00:00:00.000Z";
   const count = async (sql, ...args) => Number((await env.DB.prepare(sql).bind(...args).first())?.c || 0);
   const today = await count("SELECT COUNT(*) AS c FROM dl_jobs WHERE created_at >= ?", Date.parse(day));
-  const active = await count("SELECT COUNT(*) AS c FROM dl_jobs WHERE status IN ('queued','running') AND created_at > ?", Date.now() - WINDOW_MS);
+  const activeNow = Date.now();
+  const active = await count("SELECT COUNT(*) AS c FROM dl_jobs WHERE (status = 'queued' AND created_at > ?) OR (status = 'running' AND claimed_at > ?)", activeNow - WINDOW_MS, activeNow - RUNNING_WINDOW_MS);
   const cached = await count("SELECT COUNT(*) AS c FROM dl_cache");
   return [
     "📥 دانلودر گروه: " + (on ? "✅ روشن" : "⛔ خاموش"),
@@ -146,8 +148,8 @@ async function remember(env, ev) {
 }
 
 async function expireStale(env, now) {
-  const rows = (await env.DB.prepare("UPDATE dl_jobs SET status = 'expired', done_at = ? WHERE status IN ('queued','running') AND created_at < ? RETURNING chat_id, status_mid")
-    .bind(now, now - WINDOW_MS).all()).results || [];
+  const rows = (await env.DB.prepare("UPDATE dl_jobs SET status = 'expired', done_at = ? WHERE (status = 'queued' AND created_at < ?) OR (status = 'running' AND claimed_at < ?) RETURNING chat_id, status_mid")
+    .bind(now, now - WINDOW_MS, now - RUNNING_WINDOW_MS).all()).results || [];
   for (const r of rows.slice(0, 5)) {
     if (r.status_mid) await rb(env, "editMessageText", { chat_id: r.chat_id, message_id: r.status_mid, text: "❌ زمان آماده‌سازی تمام شد؛ دوباره امتحان کن." });
   }
@@ -198,9 +200,9 @@ async function processRequest(env, ev, req, isOwner, opts = {}) {
     if (sent.ok) { if (opts.statusMid) await rb(env, "deleteMessage", { chat_id: ev.chat, message_id: String(opts.statusMid) }); return; }
     await env.DB.prepare("DELETE FROM dl_cache WHERE key = ?").bind(jobKey).run(); // stale file_id: fall through to a fresh download
   }
-  const dup = await env.DB.prepare("SELECT id FROM dl_jobs WHERE key = ? AND status IN ('queued','running') AND created_at > ?").bind(jobKey, now - WINDOW_MS).first();
+  const dup = await env.DB.prepare("SELECT id FROM dl_jobs WHERE key = ? AND ((status = 'queued' AND created_at > ?) OR (status = 'running' AND claimed_at > ?))").bind(jobKey, now - WINDOW_MS, now - RUNNING_WINDOW_MS).first();
   if (dup) { await refund(); await throttled("dldup|" + jobKey + "|" + minute, "⏳ این لینک همین حالا در حال آماده‌سازی است؛ چند دقیقهٔ دیگر دوباره بفرست."); return; }
-  const active = Number((await env.DB.prepare("SELECT COUNT(*) AS c FROM dl_jobs WHERE status IN ('queued','running') AND created_at > ?").bind(now - WINDOW_MS).first())?.c || 0);
+  const active = Number((await env.DB.prepare("SELECT COUNT(*) AS c FROM dl_jobs WHERE (status = 'queued' AND created_at > ?) OR (status = 'running' AND claimed_at > ?)").bind(now - WINDOW_MS, now - RUNNING_WINDOW_MS).first())?.c || 0);
   if (active >= MAX_ACTIVE) { await refund(); await throttled("dlbusy|" + ev.chat + "|" + minute, "⏳ الان چند دانلود در جریان است؛ چند دقیقهٔ دیگر دوباره امتحان کن."); return; }
   const dayStart = Date.parse(new Date(now).toISOString().slice(0, 10) + "T00:00:00.000Z");
   const today = Number((await env.DB.prepare("SELECT COUNT(*) AS c FROM dl_jobs WHERE created_at >= ?").bind(dayStart).first())?.c || 0);
@@ -295,7 +297,7 @@ async function finishPending(env, ev, pending, quality) {
 export const LOWER_QUALITY_CANCEL_TEXT = "❌ دانلود لغو شد.";
 
 export function lowerQualityQuestionText(currentQuality, lowerQuality) {
-  return "⚠️ حجم این ویدیو در کیفیت " + faNum(currentQuality) + " بیش از ۳ گیگابایت است.\nمی‌خواهی با کیفیت پایین‌تر (" + faNum(lowerQuality) + ") دانلود کنم؟\nروی همین پیام ریپلای کن: بله یا نه\n⏱ تا ۳ دقیقه فرصت داری.";
+  return "⚠️ حجم این ویدیو در کیفیت " + faNum(currentQuality) + " بیش از حد مجاز دانلود است (حداکثر ۳ گیگابایت).\nمی‌خواهی با کیفیت پایین‌تر (" + faNum(lowerQuality) + ") دانلود کنم؟\nروی همین پیام ریپلای کن: بله یا نه\n⏱ تا ۳ دقیقه فرصت داری.";
 }
 
 // A YouTube job whose file is above the size cap: the status message becomes a question and the member answers بله / نه.
