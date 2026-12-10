@@ -374,7 +374,8 @@ class DownloadTest(unittest.TestCase):
             fake_run.command = command
             self.last_kwargs = kwargs
             return mock.Mock(stderr=stderr, returncode=0)
-        with mock.patch.object(md.subprocess, "run", fake_run):
+        # download() also runs ffprobe once through subprocess.run; keep this helper about the yt-dlp command only.
+        with mock.patch.object(md.subprocess, "run", fake_run), mock.patch.object(md, "probe_streams", return_value={"video", "audio"}):
             return md.download(url, workdir, env or {}), fake_run.command
 
     def test_ok_reads_id_and_uses_safe_argv(self):
