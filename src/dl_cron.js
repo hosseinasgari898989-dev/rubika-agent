@@ -4,7 +4,7 @@ const PENDING_MS = 3 * 60 * 1000;
 
 // Worker cron: an unanswered question becomes a short note (edited in place) and its row is dropped.
 export async function expirePendingQuestions(env, now = Date.now()) {
-  if (!env || !env.DB || !env.RUBIKA_TOKEN) return 0;
+  if (!env || !env.DB) return 0;
   await ensureDlTables(env);
   const rows = (await env.DB.prepare("DELETE FROM dl_pending WHERE created_at <= ? RETURNING ask_mid, chat_id").bind(now - PENDING_MS).all()).results || [];
   let edited = 0;
