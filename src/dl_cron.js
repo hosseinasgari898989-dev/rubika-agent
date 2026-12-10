@@ -1,4 +1,4 @@
-import { ensureDlTables, rb } from "./dl_intake.js";
+import { ensureDlTables, rb, PENDING_EXPIRED_TEXT } from "./dl_intake.js";
 
 const PENDING_MS = 3 * 60 * 1000;
 
@@ -6,12 +6,14 @@ const PENDING_MS = 3 * 60 * 1000;
 export async function expirePendingQuestions(env, now = Date.now()) {
   if (!env || !env.DB || !env.RUBIKA_TOKEN) return 0;
   await ensureDlTables(env);
-  const rows = (await env.DB.prepare("DELETE FROM dl_pending WHERE created_at < ? RETURNING ask_mid, chat_id").bind(now - PENDING_MS - 5000).all()).results || [];
+  const rows = (await env.DB.prepare("DELETE FROM dl_pending WHERE created_at <= ? RETURNING ask_mid, chat_id").bind(now - PENDING_MS).all()).results || [];
   let edited = 0;
-  for (const row of rows.slice(0, 10)) {
+  for (const row of rows) {
     if (!row.ask_mid) continue;
-    await rb(env, "editMessageText", { chat_id: row.chat_id, message_id: row.ask_mid, text: "⌛ جوابی نیامد؛ اگر هنوز لازم داری دوباره بفرست." });
-    edited += 1;
+    try {
+      const result = await rb(env, "editMessageText", { chat_id: row.chat_id, message_id: row.ask_mid, text: PENDING_EXPIRED_TEXT });
+      if (result?.ok) edited += 1;
+    } catch {}
   }
   return edited;
 }

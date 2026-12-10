@@ -10,6 +10,7 @@ const WORKFLOW = "media-download.yml";
 const LIMIT_MS = 10 * 60 * 1000;
 const YT_LIMIT_MS = 30 * 60 * 1000;
 const PENDING_MS = 3 * 60 * 1000;
+export const PENDING_EXPIRED_TEXT = "⌛ این درخواست منقضی شد؛ اگر هنوز لازم داری دوباره بفرست.";
 const WINDOW_MS = 30 * 60 * 1000;
 const MAX_ACTIVE = 3;
 const DEFAULT_DAILY_CAP = 40;

@@ -1,6 +1,7 @@
 import { parseSongRequest } from "./song_links.js";
 import { sendVideoAlongsideSong, takePendingAnswer, savePending, sendQuestion, videoPossible } from "./dl_intake.js";
 import { parseYesNo } from "./dl_links.js";
+import { expirePendingQuestions } from "./dl_cron.js";
 
 const DEFAULT_GROUP = "g0HOrsP0541eac40b98b1ac48a542eac";
 const MAX_FILE = 50 * 1024 * 1024;
@@ -309,6 +310,7 @@ async function processSongRequest(env, ev, file, req, opts = {}) {
 }
 
 async function askVideoOrRun(env, ev, file, req) {
+  void expirePendingQuestions(env).catch(() => {});
   const owner = await getState(env, "owner_user_guid");
   const isOwner = !!owner && ctEq(ev.sender, owner);
   const open = (await getState(env, "song_enabled")) === "true" && !truthy(await getState(env, "bot_off")) && !truthy(await getState(env, "publishing_paused"));
