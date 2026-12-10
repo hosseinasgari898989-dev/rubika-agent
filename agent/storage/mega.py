@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 import subprocess
 import time
 from pathlib import Path
@@ -135,6 +136,14 @@ class MegaStorage:
 
     def delete(self, remote_path: str) -> None:
         self._run(["mega-rm", self._validate_remote_path(remote_path)])
+
+    def export_link(self, remote_path: str) -> str:
+        remote = self._validate_remote_path(remote_path)
+        output = self._run(["mega-export", "-a", "-f", remote])
+        match = re.search(r"https://mega\.(?:nz|io)/file/[A-Za-z0-9_-]+#[A-Za-z0-9_-]+", output)
+        if not match:
+            raise MegaStorageError("export_link_missing")
+        return match.group(0)
 
     def _validate_remote_path(self, remote_path: str) -> str:
         normalized = "/" + "/".join(part for part in remote_path.split("/") if part)

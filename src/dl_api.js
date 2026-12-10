@@ -6,11 +6,16 @@ import { ensureDlTables } from "./dl_intake.js";
 const RUBIKA_API = "https://botapi.rubika.ir/v3";
 const WINDOW_MS = 30 * 60 * 1000;
 const KEY_RE = /^(?:ig|tt):[A-Za-z0-9_-]{5,30}$/;
+const LINK_URL_RE = /^https:\/\/mega\.(?:nz|io)\/file\/[A-Za-z0-9_-]{6,16}#[A-Za-z0-9_-]{20,80}$/;
+const REMOTE_RE = /^\/Rubika-Agent\/tmp-links\/dl[0-9]{1,9}-[0-9a-f]{8}\.mp4$/;
+const linkText = (link) => "📥 حجم ویدیو از حد مجاز روبیکا بیشتر است؛ از این لینک دانلود کن:\n" + link + "\n⌛ لینک موقت است و حدود ۱ ساعت بعد حذف می‌شود.";
+const EXPIRED_TEXT = "⌛ مهلت این لینک تمام شد؛ اگر هنوز لازم داری، دوباره بفرست.";
 const te = new TextEncoder();
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
 const FAIL_TEXT = {
   too_large: "❌ حجم این ویدیو بیش از حد مجاز است.",
+  send_failed: "❌ ارسال ویدیو انجام نشد؛ کمی بعد دوباره امتحان کن.",
   too_long: "❌ این ویدیو بیش از حد طولانی است.",
   login_required: "❌ این ویدیو خصوصی است یا اینستاگرام اجازهٔ دانلود نداد؛ بعداً دوباره امتحان کن.",
   unavailable: "❌ ویدیو پیدا نشد (حذف شده یا خصوصی است).",
@@ -65,7 +70,7 @@ export async function handleDlApi(request, env) {
     try { body = await request.json(); } catch { return json({ ok: false, error: "bad_json" }, 400); }
     const id = Number(body && body.id);
     const status = body && body.status;
-    if (!Number.isInteger(id) || id < 1 || !["sending", "done", "failed", "uncertain"].includes(status)) return json({ ok: false, error: "bad_request" }, 400);
+    if (!Number.isInteger(id) || id < 1 || !["sending", "done", "failed", "uncertain", "link", "link_failed"].includes(status)) return json({ ok: false, error: "bad_request" }, 400);
     if (status === "sending") {
       const row = await env.DB.prepare("UPDATE dl_jobs SET status = 'sending', claimed_at = ? WHERE id = ? AND status = 'running' RETURNING id").bind(now, id).first();
       return json({ ok: true, updated: Boolean(row) });
@@ -81,6 +86,26 @@ export async function handleDlApi(request, env) {
       if (row.status_mid) await rb(env, "deleteMessage", { chat_id: row.chat_id, message_id: row.status_mid });
       return json({ ok: true, updated: true });
     }
+    if (status === "link") {
+      const linkUrl = typeof body.url === "string" ? body.url : "";
+      const remote = typeof body.remote_path === "string" ? body.remote_path : "";
+      const ttl = Math.min(120, Math.max(10, Number(body.ttl_minutes) || 60));
+      if (!LINK_URL_RE.test(linkUrl) || !REMOTE_RE.test(remote)) return json({ ok: false, error: "bad_request" }, 400);
+      const row = await env.DB.prepare("UPDATE dl_jobs SET status = 'done', done_at = ? WHERE id = ? AND status = 'sending' RETURNING chat_id, status_mid, reply_mid").bind(now, id).first();
+      if (!row) return json({ ok: true, updated: false });
+      await env.DB.prepare("INSERT INTO dl_links (job_id, remote_path, expires_at) VALUES (?, ?, ?)").bind(id, remote, now + ttl * 60000).run();
+      const shown = row.status_mid ? (await rb(env, "editMessageText", { chat_id: row.chat_id, message_id: row.status_mid, text: linkText(linkUrl) })).ok : false;
+      if (!shown) await rb(env, "sendMessage", { chat_id: row.chat_id, text: linkText(linkUrl), reply_to_message_id: row.reply_mid });
+      return json({ ok: true, updated: true });
+    }
+    if (status === "link_failed") {
+      const code = /^[a-z_]{1,40}$/.test(String(body.reason || "")) ? String(body.reason) : "too_large";
+      const row = await env.DB.prepare("UPDATE dl_jobs SET status = 'failed', error = ?, done_at = ? WHERE id = ? AND status = 'sending' RETURNING chat_id, status_mid, sender, platform").bind(code, now, id).first();
+      if (!row) return json({ ok: true, updated: false });
+      await env.DB.prepare("UPDATE dl_members SET last_at = 0 WHERE user_guid = ?").bind(row.platform === "youtube" ? "yt|" + row.sender : row.sender).run();
+      await editStatus(env, row, FAIL_TEXT[code] || FAIL_DEFAULT);
+      return json({ ok: true, updated: true });
+    }
     if (status === "failed") {
       const code = /^[a-z_]{1,40}$/.test(String(body.error || "")) ? String(body.error) : "download_failed";
       const row = await env.DB.prepare("UPDATE dl_jobs SET status = 'failed', error = ?, done_at = ? WHERE id = ? AND status = 'running' RETURNING chat_id, status_mid, sender, platform, reply_mid").bind(code, now, id).first();
@@ -92,6 +117,22 @@ export async function handleDlApi(request, env) {
     const row = await env.DB.prepare("UPDATE dl_jobs SET status = 'uncertain', done_at = ? WHERE id = ? AND status = 'sending' RETURNING chat_id, status_mid, reply_mid").bind(now, id).first();
     if (row) await editStatus(env, row, UNCERTAIN_TEXT);
     return json({ ok: true, updated: Boolean(row) });
+  }
+  if (url.pathname === "/api/dl/expired") {
+    const rows = (await env.DB.prepare("SELECT id, remote_path FROM dl_links WHERE deleted_at IS NULL AND expires_at < ? ORDER BY id LIMIT 20").bind(now).all()).results || [];
+    return json({ ok: true, items: rows });
+  }
+  if (url.pathname === "/api/dl/expired_done") {
+    let body;
+    try { body = await request.json(); } catch { return json({ ok: false, error: "bad_json" }, 400); }
+    const id = Number(body && body.id);
+    if (!Number.isInteger(id) || id < 1) return json({ ok: false, error: "bad_request" }, 400);
+    const link = await env.DB.prepare("UPDATE dl_links SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL RETURNING job_id").bind(now, id).first();
+    if (link) {
+      const job = await env.DB.prepare("SELECT chat_id, status_mid FROM dl_jobs WHERE id = ?").bind(link.job_id).first();
+      await editStatus(env, job, EXPIRED_TEXT);
+    }
+    return json({ ok: true, updated: Boolean(link) });
   }
   return json({ ok: false, error: "not_found" }, 404);
 }

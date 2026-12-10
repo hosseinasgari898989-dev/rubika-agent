@@ -1,10 +1,24 @@
 // Node check for src/dl_api.js (in-memory SQLite D1 shim, mocked fetch). Run by tests/test_dl_api.py.
 import { DatabaseSync } from "node:sqlite";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { handleDlApi } from "../src/dl_api.js";
+import { runDlLinkCleanupDispatch } from "../src/dl_cron.js";
 import { resetDlTablesFlagForTests } from "../src/dl_intake.js";
 
 const TOKEN = "t".repeat(40);
+const DL_API_SOURCE = readFileSync(new URL("../src/dl_api.js", import.meta.url), "utf8");
+const sourceObjectText = (key) => {
+  const line = DL_API_SOURCE.split("\n").find((value) => value.trimStart().startsWith(key + ": "));
+  assert.ok(line, "source text constant missing: " + key);
+  return JSON.parse(line.slice(line.indexOf(":") + 1).trim().replace(/,$/, ""));
+};
+const sourceAssignmentText = (name) => {
+  const prefix = "const " + name + " = ";
+  const line = DL_API_SOURCE.split("\n").find((value) => value.startsWith(prefix));
+  assert.ok(line, "source text constant missing: " + name);
+  return JSON.parse(line.slice(prefix.length).trim().replace(/;$/, ""));
+};
 function makeDB() {
   const db = new DatabaseSync(":memory:");
   db.exec("CREATE TABLE panel_state (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT); CREATE TABLE panel_events (event_key TEXT PRIMARY KEY, created_at TEXT DEFAULT CURRENT_TIMESTAMP);");
@@ -22,7 +36,7 @@ function makeDB() {
   return { db, prepare, async batch(stmts) { for (const s of stmts) s._run(); return []; } };
 }
 let calls = [];
-globalThis.fetch = async (url, opts) => { calls.push({ method: String(url).split("/").pop(), body: JSON.parse(opts.body) }); return new Response(JSON.stringify({ status: "OK", data: {} }), { status: 200 }); };
+globalThis.fetch = async (url, opts) => { calls.push({ method: String(url).split("/").pop(), url: String(url), body: JSON.parse(opts.body) }); return new Response(JSON.stringify({ status: "OK", data: {} }), { status: 200 }); };
 const rubika = (m) => calls.filter((c) => c.method === m);
 
 async function fresh() {
@@ -33,8 +47,11 @@ async function fresh() {
 }
 const req = (path, body, auth = "Bearer " + TOKEN, method = "POST") => new Request("https://w.example" + path, { method, headers: { authorization: auth, "content-type": "application/json" }, body: method === "POST" ? JSON.stringify(body) : undefined });
 const call = async (env, path, body) => { const r = await handleDlApi(req(path, body), env); return { status: r.status, body: await r.json() }; };
-const addJob = (env, over = {}) => env.DB.db.prepare("INSERT INTO dl_jobs(key,platform,canonical,needs_resolve,chat_id,reply_mid,status_mid,sender,status,created_at,claimed_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)")
-  .run(over.key || "ig:ABCDE12345", over.platform || "instagram", over.canonical || "https://www.instagram.com/reel/ABCDE12345/", over.needs ?? 0, "g0X", over.reply_mid || "m1", Object.hasOwn(over, "status_mid") ? over.status_mid : "st1", over.sender || "u0A", over.status || "queued", over.created ?? Date.now(), over.claimed ?? null);
+const addJob = (env, over = {}) => {
+  const result = env.DB.db.prepare("INSERT INTO dl_jobs(key,platform,canonical,needs_resolve,chat_id,reply_mid,status_mid,sender,status,created_at,claimed_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)")
+    .run(over.key || "ig:ABCDE12345", over.platform || "instagram", over.canonical || "https://www.instagram.com/reel/ABCDE12345/", over.needs ?? 0, "g0X", over.reply_mid || "m1", Object.hasOwn(over, "status_mid") ? over.status_mid : "st1", over.sender || "u0A", over.status || "queued", over.created ?? Date.now(), over.claimed ?? null);
+  return Number(result.lastInsertRowid);
+};
 const job = (env, id) => env.DB.db.prepare("SELECT * FROM dl_jobs WHERE id = ?").get(id);
 
 // Auth and routing.
@@ -165,6 +182,137 @@ const job = (env, id) => env.DB.db.prepare("SELECT * FROM dl_jobs WHERE id = ?")
   assert.equal(rubika("sendMessage").length, 1);
   assert.equal(rubika("sendMessage")[0].body.reply_to_message_id, "uncertain-original");
   assert.equal(rubika("editMessageText").length, 0);
+}
+
+// Temporary MEGA links: strict validation, one-way job transition, and status delivery.
+{
+  const env = await fresh();
+  const jobId = addJob(env);
+  const item = (await call(env, "/api/dl/next", {})).body.item;
+  await call(env, "/api/dl/mark", { id: item.id, status: "sending" });
+  const url = "https://mega.nz/file/AbCd1234#" + "a".repeat(32);
+  const remote = "/Rubika-Agent/tmp-links/dl" + jobId + "-12345678.mp4";
+  assert.equal((await call(env, "/api/dl/mark", { id: item.id, status: "link", url: "https://evil.example/x", remote_path: remote })).status, 400);
+  assert.equal((await call(env, "/api/dl/mark", { id: item.id, status: "link", url, remote_path: "/Rubika-Agent/staging/dl7-12345678.mp4" })).status, 400);
+  assert.equal(job(env, item.id).status, "sending");
+  assert.equal((await call(env, "/api/dl/mark", { id: item.id, status: "link", url, remote_path: remote, ttl_minutes: 60 })).body.updated, true);
+  assert.equal(job(env, item.id).status, "done");
+  const row = env.DB.db.prepare("SELECT job_id,remote_path,expires_at,deleted_at FROM dl_links").get();
+  assert.equal(row.job_id, item.id);
+  assert.equal(row.remote_path, remote);
+  assert.ok(row.expires_at > Date.now());
+  assert.equal(row.deleted_at, null);
+  assert.ok(rubika("editMessageText").at(-1).body.text.includes(url));
+}
+// A MEGA link is accepted only from sending; stale jobs cannot create rows.
+{
+  const env = await fresh();
+  const jobId = addJob(env);
+  const item = job(env, jobId);
+  const url = "https://mega.nz/file/AbCd1234#" + "b".repeat(32);
+  const result = await call(env, "/api/dl/mark", { id: item.id, status: "link", url, remote_path: "/Rubika-Agent/tmp-links/dl" + jobId + "-12345678.mp4" });
+  assert.equal(result.body.updated, false);
+  assert.equal(env.DB.db.prepare("SELECT COUNT(*) AS c FROM dl_links").get().c, 0);
+}
+// Failed status-message edit is followed by a reply carrying the public link.
+{
+  const env = await fresh();
+  const jobId = addJob(env);
+  const item = (await call(env, "/api/dl/next", {})).body.item;
+  await call(env, "/api/dl/mark", { id: item.id, status: "sending" });
+  const replyMid = job(env, jobId).reply_mid;
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, opts) => {
+    const method = String(url).split("/").pop();
+    calls.push({ method, url: String(url), body: JSON.parse(opts.body) });
+    if (method === "editMessageText") return new Response(JSON.stringify({ status: "FAIL" }), { status: 200 });
+    return new Response(JSON.stringify({ status: "OK", data: {} }), { status: 200 });
+  };
+  try {
+    const linkUrl = "https://mega.nz/file/AbCd1234#" + "c".repeat(32);
+    const remote = "/Rubika-Agent/tmp-links/dl" + jobId + "-12345678.mp4";
+    assert.equal((await call(env, "/api/dl/mark", { id: item.id, status: "link", url: linkUrl, remote_path: remote })).body.updated, true);
+    assert.equal(rubika("sendMessage").at(-1).body.reply_to_message_id, replyMid);
+    assert.ok(rubika("sendMessage").at(-1).body.text.includes(linkUrl));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+}
+// link_failed records a bounded reason, refunds the correct counter, and edits the existing status.
+{
+  const env = await fresh();
+  addJob(env, { key: "yt:abcdefghijk:480", platform: "youtube", sender: "u0YT" });
+  env.DB.db.exec("INSERT INTO dl_members(user_guid,last_at) VALUES('yt|u0YT',999),('u0YT',777)");
+  const item = (await call(env, "/api/dl/next", {})).body.item;
+  await call(env, "/api/dl/mark", { id: item.id, status: "sending" });
+  assert.equal((await call(env, "/api/dl/mark", { id: item.id, status: "link_failed", reason: "send_failed" })).body.updated, true);
+  assert.equal(job(env, item.id).status, "failed");
+  assert.equal(job(env, item.id).error, "send_failed");
+  assert.equal(env.DB.db.prepare("SELECT last_at FROM dl_members WHERE user_guid='yt|u0YT'").get().last_at, 0);
+  assert.equal(env.DB.db.prepare("SELECT last_at FROM dl_members WHERE user_guid='u0YT'").get().last_at, 777);
+  assert.equal(rubika("editMessageText").at(-1).body.text, sourceObjectText("send_failed"));
+}
+// Missing/invalid reason defaults to too_large.
+{
+  const env = await fresh(); addJob(env);
+  const item = (await call(env, "/api/dl/next", {})).body.item;
+  await call(env, "/api/dl/mark", { id: item.id, status: "sending" });
+  await call(env, "/api/dl/mark", { id: item.id, status: "link_failed", reason: "DROP TABLE;" });
+  assert.equal(job(env, item.id).error, "too_large");
+  assert.equal(rubika("editMessageText").at(-1).body.text, sourceObjectText("too_large"));
+}
+// Expiry queries return only due, undeleted rows; acknowledgement is idempotent.
+{
+  const env = await fresh();
+  const jobId = addJob(env);
+  const now = Date.now();
+  env.DB.db.prepare("INSERT INTO dl_links(job_id,remote_path,expires_at,deleted_at) VALUES(?,?,?,NULL)")
+    .run(jobId, "/Rubika-Agent/tmp-links/dl" + jobId + "-11111111.mp4", now - 1);
+  env.DB.db.prepare("INSERT INTO dl_links(job_id,remote_path,expires_at,deleted_at) VALUES(?,?,?,NULL)")
+    .run(jobId, "/Rubika-Agent/tmp-links/dl" + jobId + "-22222222.mp4", now + 60000);
+  env.DB.db.prepare("INSERT INTO dl_links(job_id,remote_path,expires_at,deleted_at) VALUES(?,?,?,?)")
+    .run(jobId, "/Rubika-Agent/tmp-links/dl" + jobId + "-33333333.mp4", now - 1000, now - 500);
+  const expired = await call(env, "/api/dl/expired", {});
+  assert.deepEqual(expired.body.items.map((row) => row.remote_path), ["/Rubika-Agent/tmp-links/dl" + jobId + "-11111111.mp4"]);
+}
+// Expired-done edits the status once and does not edit on a duplicate acknowledgement.
+{
+  const env = await fresh();
+  const jobId = addJob(env);
+  const now = Date.now();
+  const linkInsert = env.DB.db.prepare("INSERT INTO dl_links(job_id,remote_path,expires_at) VALUES(?,?,?)")
+    .run(jobId, "/Rubika-Agent/tmp-links/dl" + jobId + "-12345678.mp4", now - 1);
+  const linkId = Number(linkInsert.lastInsertRowid);
+  assert.equal((await call(env, "/api/dl/expired_done", { id: linkId })).body.updated, true);
+  assert.ok(env.DB.db.prepare("SELECT deleted_at FROM dl_links WHERE id=?").get(linkId).deleted_at);
+  assert.equal(rubika("editMessageText").length, 1);
+  assert.equal(rubika("editMessageText")[0].body.text, sourceAssignmentText("EXPIRED_TEXT"));
+  assert.equal((await call(env, "/api/dl/expired_done", { id: linkId })).body.updated, false);
+  assert.equal(rubika("editMessageText").length, 1);
+}
+// All new public API endpoints reject missing and invalid bearer tokens.
+{
+  const env = await fresh();
+  for (const path of ["/api/dl/expired", "/api/dl/expired_done"]) {
+    assert.equal((await handleDlApi(req(path, {}, ""), env)).status, 401);
+    assert.equal((await handleDlApi(req(path, {}, "Bearer invalid"), env)).status, 401);
+  }
+}
+// Worker cron dispatch: no due rows -> no fetch; due rows dispatch once; ten-minute cooldown suppresses repeats.
+{
+  const env = await fresh();
+  const jobId = addJob(env);
+  env.GITHUB_DISPATCH_TOKEN = "g".repeat(40);
+  calls = [];
+  const now = 2000000;
+  assert.deepEqual(await runDlLinkCleanupDispatch(env, now), { ok: true, skipped: "nothing_due" });
+  assert.equal(calls.length, 0);
+  env.DB.db.prepare("INSERT INTO dl_links(job_id,remote_path,expires_at) VALUES(?,?,?)")
+    .run(jobId, "/Rubika-Agent/tmp-links/dl" + jobId + "-12345678.mp4", now - 1);
+  assert.deepEqual(await runDlLinkCleanupDispatch(env, now), { ok: true });
+  assert.equal(calls.filter((c) => c.url.includes("/dl-link-cleanup.yml/dispatches")).length, 1);
+  assert.deepEqual(await runDlLinkCleanupDispatch(env, now + 9 * 60 * 1000), { ok: true, skipped: "recent" });
+  assert.equal(calls.filter((c) => c.url.includes("/dl-link-cleanup.yml/dispatches")).length, 1);
 }
 
 console.log("dl_api: all checks passed");

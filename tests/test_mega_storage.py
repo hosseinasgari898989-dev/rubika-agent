@@ -26,6 +26,8 @@ class FakeRunner:
             return subprocess.CompletedProcess(args, 0, "ok", "")
         if command in {"mega-put", "mega-get", "mega-rm"}:
             return subprocess.CompletedProcess(args, 0, "ok", "")
+        if command == "mega-export":
+            return subprocess.CompletedProcess(args, 0, "https://mega.nz/file/AbCd1234#abcdefghijklmnopqrstuvwxyz012345", "")
         return subprocess.CompletedProcess(args, 0, "", "")
 
 
@@ -57,6 +59,24 @@ class MegaSafetyTests(unittest.TestCase):
         )
         with self.assertRaises(ValueError):
             client._validate_remote_path("/somewhere-else/video.mp4")
+
+    def test_export_link_uses_validated_remote_and_parses_public_url(self):
+        client = MegaStorage(runner=FakeRunner())
+        url = client.export_link("/Rubika-Agent/staging/video.mp4")
+        self.assertEqual(url, "https://mega.nz/file/AbCd1234#abcdefghijklmnopqrstuvwxyz012345")
+
+        def missing_link(args, **kwargs):
+            return subprocess.CompletedProcess(args, 0, "export completed without a URL", "")
+
+        client = MegaStorage(runner=missing_link)
+        with self.assertRaises(MegaStorageError) as caught:
+            client.export_link("/Rubika-Agent/staging/video.mp4")
+        self.assertEqual(caught.exception.code, "export_link_missing")
+
+    def test_export_link_rejects_remote_path_outside_agent_root(self):
+        client = MegaStorage(runner=FakeRunner())
+        with self.assertRaises(ValueError):
+            client.export_link("/outside/video.mp4")
 
     def test_storage_adapter_uses_cli_and_does_not_pass_credentials_as_arguments(self):
         fake = FakeRunner()

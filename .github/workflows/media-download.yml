@@ -22,6 +22,9 @@ jobs:
       DL_INSTAGRAM_COOKIES: ${{ secrets.DL_INSTAGRAM_COOKIES }}
       YT_COOKIES: ${{ secrets.YT_COOKIES }}
       RUBIKA_DL_MAX_MB: ${{ vars.RUBIKA_DL_MAX_MB || '' }}
+      RUBIKA_DL_LINK_MAX_MB: ${{ vars.RUBIKA_DL_LINK_MAX_MB || '' }}
+      MEGA_EMAIL: ${{ secrets.MEGA_EMAIL }}
+      MEGA_PASSWORD: ${{ secrets.MEGA_PASSWORD }}
     steps:
       - name: Check out the automation code
         uses: actions/checkout@v4
