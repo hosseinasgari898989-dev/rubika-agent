@@ -229,7 +229,7 @@ ok(jobs().length === 4, "slot freed -> accepted");
 setup({ RUBIKA_SONG_DAILY_CAP: "2" });
 await ensureSongTables(env);
 const now = Date.now();
-for (const k of ["old1", "old2"]) h.db.prepare("INSERT INTO song_jobs(key,kind,chat_id,reply_mid,sender,status,created_at) VALUES(?,?,?,?,?,?,?)").run(k, "link", GROUP, "1", "x", "done", now - 1000);
+for (const k of ["old1", "old2"]) h.db.prepare("INSERT INTO song_jobs(key,kind,chat_id,reply_mid,sender,status,created_at) VALUES(?,?,?,?,?,?,?)").run(k, "link", GROUP, "1", "x", "done", now);
 await send(ev({ text: "// " + IG1, sender: "u1" }));
 ok(jobs().length === 2 && rbc("sendMessage").pop().body.text.includes("سقف"), "daily cap refuses");
 ok(rows("SELECT last_at FROM song_members WHERE user_guid='u1'")[0].last_at === 0, "cap refusal refunds");
@@ -423,7 +423,7 @@ for (const [kind, messageId, fileId, fileName] of [
 }
 
 // YouTube companion download uses only its own yt|<sender> 30-minute counter.
-const YT_LINK = "https://youtu.be/abcdefghijk";
+const YT_LINK = "https://www.youtube.com/shorts/abcdefghijk";
 setup();
 await enableDownloaderForSongTest();
 const allowedYoutube = ev({ text: "// " + YT_LINK, sender: "yt-allowed" });
@@ -479,6 +479,41 @@ const isolatedAskMid = rbc("sendMessage")[0].responseMessageId;
 await send(ev({ text: "بله", sender: "u1", replyTo: isolatedAskMid }));
 ok(jobs().length === 1 && jobs()[0].status === "queued" && ghc().length === 1, "downloader throw does not break the song job or dispatch");
 ok(dlJobs().length === 0 && rbc("sendMessage").length === 1 && noVideoMessage(), "downloader throw creates no video job or extra message");
+
+// ---- YouTube: only Shorts are allowed for songs
+const SHORTS = "https://www.youtube.com/shorts/abcdefghijk";
+setup();
+await send(ev({ text: "// https://www.youtube.com/watch?v=abcdefghijk", sender: "u1" }));
+ok(jobs().length === 0 && ghc().length === 0, "normal YouTube video creates no job and no dispatch");
+ok(rbc("sendMessage").length === 1 && rbc("sendMessage")[0].body.text.includes("شورتز"), "normal YouTube video gets a clear Shorts-only message");
+ok(rows("SELECT * FROM song_members").length === 0, "refused normal YouTube video does not charge the member");
+await send(ev({ text: "// https://youtu.be/abcdefghijk", sender: "u1" }));
+ok(jobs().length === 0 && rows("SELECT * FROM song_members").length === 0, "youtu.be link is also refused before any quota is used");
+setup();
+await enableDownloaderForSongTest();
+await send(ev({ text: "// https://www.youtube.com/watch?v=abcdefghijk", sender: "u1" }));
+ok(!rbc("sendMessage").some((c) => String(c.body.text || "").startsWith("🎬")) && dlJobs().length === 0, "refused normal YouTube video asks no video question");
+setup();
+await send(ev({ text: "// " + SHORTS, sender: "u1" }));
+J = jobs();
+ok(J.length === 1 && J[0].kind === "link" && J[0].key === "yt:abcdefghijk" && J[0].url === SHORTS, "Shorts link creates a song job with the shorts url");
+ok(ghc().length === 1, "Shorts job dispatches the song workflow");
+
+// ---- failed jobs do not use the daily cap; the day starts at UTC midnight
+setup({ RUBIKA_SONG_DAILY_CAP: "2" });
+await ensureSongTables(env);
+for (const [k, er] of [["fail1", "song_not_found"], ["fail2", "expired"]]) h.db.prepare("INSERT INTO song_jobs(key,kind,chat_id,reply_mid,sender,status,error,created_at) VALUES(?,?,?,?,?,?,?,?)").run(k, "link", GROUP, "1", "x", "failed", er, Date.now());
+ok((await runSongOwnerCommand(env, { action: "status" })).includes("۰ از ۲"), "failed jobs are not counted as today's requests");
+await send(ev({ text: "// " + IG1, sender: "u1" }));
+ok(jobs().length === 3 && jobs()[2].status === "queued", "failed jobs do not block a new request at the daily cap");
+setup({ RUBIKA_SONG_DAILY_CAP: "1" });
+await ensureSongTables(env);
+const utcMidnight = Date.parse(new Date().toISOString().slice(0, 10) + "T00:00:00.000Z");
+h.db.prepare("INSERT INTO song_jobs(key,kind,chat_id,reply_mid,sender,status,created_at) VALUES(?,?,?,?,?,?,?)").run("yesterday", "link", GROUP, "1", "x", "done", utcMidnight - 1000);
+await send(ev({ text: "// " + IG1, sender: "u1" }));
+ok(jobs().length === 2, "a job from before UTC midnight does not use today's cap");
+await send(ev({ text: "// " + IG2, sender: "u2" }));
+ok(jobs().length === 2 && rbc("sendMessage").pop().body.text.includes("سقف"), "a job created today uses today's cap");
 
 globalThis.fetch = realFetch;
 if (bad) { console.log(`${bad} of ${n} checks failed`); process.exit(1); }

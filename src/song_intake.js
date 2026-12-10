@@ -12,6 +12,8 @@ const RUN_STALE_MS = 40 * MIN;
 const MAX_ACTIVE = 3;
 const ACTIVE = "('queued','running','sending')";
 const DIGITS = "۰۱۲۳۴۵۶۷۸۹";
+// "Today" = from UTC midnight (03:30 Tehran time), same as the downloader; not a rolling 24 hours.
+const dayStart = (now) => Date.parse(new Date(now).toISOString().slice(0, 10) + "T00:00:00.000Z");
 
 export const UNCERTAIN_TEXT = "⚠️ نتیجهٔ ارسال نامعلوم است؛ اگر آهنگ نیامد، چند دقیقه بعد دوباره بفرست.";
 export const FAIL_TEXT = "❌ انجام نشد؛ کمی بعد دوباره امتحان کن.";
@@ -133,7 +135,7 @@ export async function runSongOwnerCommand(env, cmd) {
   else if (cmd && cmd.action === "cap") await setState(env, "song_daily_cap", String(cmd.n));
   const now = Date.now();
   const one = async (sql, ...args) => Number(((await env.DB.prepare(sql).bind(...args).first()) || {}).n || 0);
-  const today = await one("SELECT COUNT(*) AS n FROM song_jobs WHERE created_at >= ? AND COALESCE(error,'') != 'dispatch_failed'", now - 86400000);
+  const today = await one("SELECT COUNT(*) AS n FROM song_jobs WHERE created_at >= ? AND status != 'failed'", dayStart(now));
   const active = await one(`SELECT COUNT(*) AS n FROM song_jobs WHERE status IN ${ACTIVE}`);
   const cache = await one("SELECT COUNT(*) AS n FROM song_cache");
   const on = (await getState(env, "song_enabled")) === "true";
@@ -199,8 +201,9 @@ export async function settleStaleSongJobs(env, now = Date.now()) {
 }
 
 const REQ_TEXT = {
-  invalid_link: "لینک معتبر نیست؛ لینک اینستاگرام یا تیک‌تاک بفرست.",
-  unsupported_platform: "فقط لینک اینستاگرام و تیک‌تاک پشتیبانی می‌شود.",
+  invalid_link: "لینک معتبر نیست؛ لینک اینستاگرام، تیک‌تاک یا شورتز یوتیوب بفرست.",
+  unsupported_platform: "فقط لینک اینستاگرام و تیک‌تاک (و شورتز یوتیوب) پشتیبانی می‌شود.",
+  youtube_not_shorts: "ویدیوی معمولی یوتیوب برای تشخیص آهنگ پشتیبانی نمی‌شود؛ فقط لینک شورتز یوتیوب (youtube.com/shorts/...) را بفرست.",
   instagram_stories_unsupported: "لینک استوری پشتیبانی نمی‌شود؛ لینک ریل یا پست بفرست.",
   multiple_links: "در هر درخواست فقط یک لینک بفرست.",
 };
@@ -209,7 +212,7 @@ const INSERT_JOB = `INSERT INTO song_jobs(key,kind,url,needs_resolve,file_id,fil
 SELECT ?,?,?,?,?,?,?,?,?,?,'queued',?
 WHERE (SELECT COUNT(*) FROM song_jobs WHERE status IN ${ACTIVE}) < ${MAX_ACTIVE}
 AND NOT EXISTS (SELECT 1 FROM song_jobs WHERE key=? AND status IN ${ACTIVE})
-AND (SELECT COUNT(*) FROM song_jobs WHERE created_at >= ? AND COALESCE(error,'') != 'dispatch_failed') < ?
+AND (SELECT COUNT(*) FROM song_jobs WHERE created_at >= ? AND status != 'failed') < ?
 RETURNING id`;
 
 async function processSongRequest(env, ev, file, req, opts = {}) {
@@ -240,7 +243,7 @@ async function processSongRequest(env, ev, file, req, opts = {}) {
       if (!r) return notice("nomsg", "پیام اصلی پیدا نشد؛ ویس را دوباره بفرست و // را روی آن ریپلای کن.", true);
       f = r;
     }
-    if (!f) return notice("usage", "برای پیدا کردن آهنگ: // لینک اینستاگرام/تیک‌تاک یا ریپلای // روی ویس/ویدیو", true);
+    if (!f) return notice("usage", "برای پیدا کردن آهنگ: // لینک اینستاگرام/تیک‌تاک/شورتز یوتیوب یا ریپلای // روی ویس/ویدیو", true);
     if (f.size != null && Number(f.size) > MAX_FILE) return notice("big", "❌ فایل این آهنگ بیش از حد بزرگ است.", true);
     job = { key: "f:" + f.id, kind: "file", fid: String(f.id), fname: f.name ? String(f.name).slice(0, 200) : null, fsize: f.size == null ? null : Number(f.size) };
   }
@@ -277,7 +280,7 @@ async function processSongRequest(env, ev, file, req, opts = {}) {
       await env.DB.prepare("DELETE FROM song_cache WHERE key=?").bind(job.key).run(); // stale file_id
     }
 
-    const ins = await env.DB.prepare(INSERT_JOB).bind(job.key, job.kind, job.url ?? null, job.needs ?? 0, job.fid ?? null, job.fname ?? null, job.fsize ?? null, chat, String(ev.mid), ev.sender, now, job.key, now - 86400000, await effectiveCap(env)).first();
+    const ins = await env.DB.prepare(INSERT_JOB).bind(job.key, job.kind, job.url ?? null, job.needs ?? 0, job.fid ?? null, job.fname ?? null, job.fsize ?? null, chat, String(ev.mid), ev.sender, now, job.key, dayStart(now), await effectiveCap(env)).first();
     if (!ins) {
       const dup = await env.DB.prepare(`SELECT 1 AS x FROM song_jobs WHERE key=? AND status IN ${ACTIVE}`).bind(job.key).first();
       if (dup) return refuse("dup", "⏳ همین درخواست همین الان در حال انجام است؛ کمی صبر کن.");

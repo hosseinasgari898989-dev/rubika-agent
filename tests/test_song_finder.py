@@ -20,6 +20,7 @@ TOKEN = "SECRETTOKEN"
 COOKIES = "# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tSID\t" + TOKEN
 BL = {"title": "Blinding Lights", "artist": "The Weeknd", "url": SHZ}
 NONE = {"title": None, "artist": None, "url": None}
+SHORTS = "https://www.youtube.com/shorts/abcdefghijk"
 
 
 def dz(title, artist, link=DZ_LINK, preview="https://cdn.example/p.mp3"):
@@ -160,6 +161,21 @@ class TestValidation(Base):
             self.assertTrue(sf._valid_link(u), u)
 
 
+    def test_youtube_shorts_only(self):
+        for u in ["https://www.youtube.com/shorts/abcdefghijk", "https://youtube.com/shorts/abcdefghijk",
+                  "https://m.youtube.com/shorts/abcdefghijk/", "https://www.youtube.com/shorts/abcdefghijk?si=x"]:
+            self.assertTrue(sf._valid_link(u), u)
+        for u in ["https://www.youtube.com/watch?v=abcdefghijk", "https://youtu.be/abcdefghijk",
+                  "https://www.youtube.com/embed/abcdefghijk", "https://music.youtube.com/shorts/abcdefghijk",
+                  "https://www.youtube.com/shorts/short", "https://www.youtube.com/shorts/abcdefghijk/extra",
+                  "https://www.youtube.com.evil.com/shorts/abcdefghijk", "http://www.youtube.com/shorts/abcdefghijk",
+                  "https://u:p@www.youtube.com/shorts/abcdefghijk",
+                  "https://www.youtube.com/shorts//abcdefghijk",
+                  "https://www.youtube.com//shorts/abcdefghijk",
+                  "https://www.youtube.com/shorts/abcdefghijk//"]:
+            self.assertFalse(sf._valid_link(u), u)
+
+
 class TestIdentify(Base):
     def test_tiktok_metadata_shortcut(self):
         r = FakeRunner(meta={"track": "Blinding Lights", "artist": "The Weeknd"}, sc=GOOD_SC)
@@ -215,6 +231,32 @@ class TestIdentify(Base):
         r = FakeRunner(meta={"track": "Blinding Lights", "artist": "The Weeknd"}, sc=GOOD_SC)
         res = self.go(r, FakeSession(exc=True), source={"kind": "link", "url": TIKTOK})
         self.assertEqual(res["link"], "")
+
+
+    def test_shorts_acquire_uses_node_runtime_and_cookies(self):
+        r = FakeRunner(meta={"track": "Blinding Lights", "artist": "The Weeknd"}, sc=GOOD_SC)
+        res = self.go(r, FakeSession(BL_DZ), source={"kind": "link", "url": SHORTS}, env={"YT_COOKIES": COOKIES})
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["identified_by"], "metadata")
+        acquire = [c for c in r.calls if c[-1] == SHORTS]
+        self.assertEqual(len(acquire), 1)
+        self.assertEqual(acquire[0][acquire[0].index("--js-runtimes") + 1], "node")
+        self.assertIn("--cookies", acquire[0])
+        self.assertEqual([content for _, content in r.cookies], [COOKIES])
+        self.assertFalse(os.path.exists(r.cookies[0][0]))
+
+    def test_shorts_acquire_without_cookies_and_tiktok_unchanged(self):
+        r = FakeRunner(meta={"track": "Blinding Lights", "artist": "The Weeknd"}, sc=GOOD_SC)
+        self.assertTrue(self.go(r, FakeSession(BL_DZ), source={"kind": "link", "url": SHORTS}, env={})["ok"])
+        call = [c for c in r.calls if c[-1] == SHORTS][0]
+        self.assertEqual(call[call.index("--js-runtimes") + 1], "node")
+        self.assertNotIn("--cookies", call)
+        self.events = []
+        r = FakeRunner(meta={"track": "Blinding Lights", "artist": "The Weeknd"}, sc=GOOD_SC)
+        self.assertTrue(self.go(r, FakeSession(BL_DZ), source={"kind": "link", "url": TIKTOK}, env={"YT_COOKIES": COOKIES})["ok"])
+        call = [c for c in r.calls if c[-1] == TIKTOK][0]
+        self.assertNotIn("--js-runtime", " ".join(call))
+        self.assertNotIn("--cookies", call)
 
 
 class TestSearch(Base):
