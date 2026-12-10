@@ -98,6 +98,7 @@ class ProcessTest(unittest.TestCase):
 
     def test_too_large_download_is_failed_without_quality_retry(self):
         item = dict(ITEM, key="yt:abcdefghijk:720", url="https://www.youtube.com/watch?v=abcdefghijk")
+        item["id"] = id(item)
         qualities = []
         def too_large(url, workdir, env, quality=480):
             qualities.append(quality)
@@ -111,7 +112,7 @@ class ProcessTest(unittest.TestCase):
             self.assertEqual(qualities, [720])
             send_link.assert_not_called()
             compress.assert_not_called()
-        self.assertEqual(self.rec.marks, [{"id": ITEM["id"], "status": "failed", "error": "too_large"}])
+        self.assertEqual(self.rec.marks, [{"id": item["id"], "status": "failed", "error": "too_large"}])
 
     def test_upload_failure_falls_back_to_mega_link(self):
         def fake_download(url, workdir, env, quality=480):
