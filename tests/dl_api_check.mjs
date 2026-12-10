@@ -458,7 +458,7 @@ for (const [platform, key, canonical] of [
   assert.equal((await call(env, "/api/dl/mark", { id: item.id, status: "link_failed", reason: "link_unavailable" })).body.updated, true);
   assert.equal(job(env, jobId).error, "link_unavailable");
   assert.equal(rubika("editMessageText").at(-1).body.text, sourceObjectText("link_unavailable"));
-  assert.equal(/\\d/.test(sourceObjectText("too_long")), false);
+  assert.equal(/\d/.test(sourceObjectText("too_long")), false);
 }
 
 // Expiry queries return only due, undeleted rows; acknowledgement is idempotent.

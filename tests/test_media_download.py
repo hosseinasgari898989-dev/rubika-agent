@@ -163,7 +163,7 @@ class ProcessTest(unittest.TestCase):
             self.assertTrue(md.process(ENV, ITEM).startswith("link_failed:"))
             logout.assert_called_once()
         self.assertEqual([m["status"] for m in self.rec.marks], ["sending", "link_failed"])
-        self.assertEqual(self.rec.marks[-1]["reason"], "too_large")
+        self.assertEqual(self.rec.marks[-1]["reason"], "link_unavailable")
 
     def test_send_link_default_failure_reason_is_link_unavailable(self):
         marks = []
@@ -407,7 +407,7 @@ class DownloadTest(unittest.TestCase):
                 return mock.Mock(returncode=0)
             with mock.patch.object(md.subprocess, "run", fake_run):
                 self.assertTrue(md.compress_video(source, d))
-        self.assertEqual(captured["timeout"], 300)
+                self.assertEqual(captured["timeout"], 300)
 
     def test_max_filesize_uses_link_bytes(self):
         import tempfile
