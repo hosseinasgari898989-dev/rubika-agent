@@ -172,8 +172,10 @@ class ProcessTest(unittest.TestCase):
         def mark(payload):
             marks.append(payload)
             return {"ok": True, "updated": True}
-        with mock.patch.object(md.dl_mega_link, "ensure_megacmd", return_value=False), \\
-                mock.patch.object(md.dl_mega_link, "logout"):
+        with (
+            mock.patch.object(md.dl_mega_link, "ensure_megacmd", return_value=False),
+            mock.patch.object(md.dl_mega_link, "logout"),
+        ):
             result = md.send_link(ENV, ITEM, "unused-video.mp4", mark)
         self.assertTrue(result.startswith("link_failed:"))
         self.assertEqual(marks[-1], {"status": "link_failed", "reason": "link_unavailable"})
