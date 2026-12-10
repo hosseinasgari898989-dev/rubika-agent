@@ -1,5 +1,5 @@
 import { parseSongRequest } from "./song_links.js";
-import { sendVideoAlongsideSong, takePendingAnswer, savePending, sendQuestion, videoPossible } from "./dl_intake.js";
+import { ensureDlTables, sendVideoAlongsideSong, takePendingAnswer, savePending, sendQuestion, videoPossible } from "./dl_intake.js";
 import { parseYesNo } from "./dl_links.js";
 import { expirePendingQuestions } from "./dl_cron.js";
 
@@ -310,6 +310,7 @@ async function processSongRequest(env, ev, file, req, opts = {}) {
 }
 
 async function askVideoOrRun(env, ev, file, req) {
+  await ensureDlTables(env);
   void expirePendingQuestions(env).catch(() => {});
   const owner = await getState(env, "owner_user_guid");
   const isOwner = !!owner && ctEq(ev.sender, owner);

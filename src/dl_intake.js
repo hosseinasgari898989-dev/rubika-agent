@@ -274,8 +274,8 @@ export async function videoPossible(env, ev, req, isOwner) {
 }
 
 async function askQuality(env, ev, req, isOwner) {
-  void expirePendingQuestions(env).catch(() => {});
   await ensureDlTables(env);
+  void expirePendingQuestions(env).catch(() => {});
   if (!(await videoPossible(env, ev, req, isOwner))) return processRequest(env, ev, { ...req, quality: 480 }, isOwner); // shows the right refusal
   const askMid = await sendQuestion(env, ev, "🎞 کیفیت ویدیو را بنویس (فقط عدد): ۳۶۰ یا ۴۸۰ یا ۷۲۰\nروی همین پیام ریپلای کن.\n⏱ تا ۳ دقیقه فرصت داری.");
   if (!askMid) return processRequest(env, ev, { ...req, quality: 480 }, isOwner);
