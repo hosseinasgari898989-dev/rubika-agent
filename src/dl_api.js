@@ -99,7 +99,7 @@ export async function handleDlApi(request, env) {
     }
     if (status === "link_failed") {
       const code = /^[a-z_]{1,40}$/.test(String(body.reason || "")) ? String(body.reason) : "too_large";
-      const row = await env.DB.prepare("UPDATE dl_jobs SET status = 'failed', error = ?, done_at = ? WHERE id = ? AND status = 'sending' RETURNING chat_id, status_mid, sender, platform").bind(code, now, id).first();
+      const row = await env.DB.prepare("UPDATE dl_jobs SET status = 'failed', error = ?, done_at = ? WHERE id = ? AND status = 'sending' RETURNING chat_id, status_mid, reply_mid, sender, platform").bind(code, now, id).first();
       if (!row) return json({ ok: true, updated: false });
       await env.DB.prepare("UPDATE dl_members SET last_at = 0 WHERE user_guid = ?").bind(row.platform === "youtube" ? "yt|" + row.sender : row.sender).run();
       await editStatus(env, row, FAIL_TEXT[code] || FAIL_DEFAULT);
@@ -133,7 +133,7 @@ export async function handleDlApi(request, env) {
     if (!Number.isInteger(id) || id < 1) return json({ ok: false, error: "bad_request" }, 400);
     const link = await env.DB.prepare("UPDATE dl_links SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL RETURNING job_id").bind(now, id).first();
     if (link) {
-      const job = await env.DB.prepare("SELECT chat_id, status_mid FROM dl_jobs WHERE id = ?").bind(link.job_id).first();
+      const job = await env.DB.prepare("SELECT chat_id, status_mid, reply_mid FROM dl_jobs WHERE id = ?").bind(link.job_id).first();
       await editStatus(env, job, EXPIRED_TEXT);
     }
     return json({ ok: true, updated: Boolean(link) });

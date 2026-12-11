@@ -508,6 +508,29 @@ for (const [platform, key, canonical] of [
   assert.equal((await call(env, "/api/dl/expired_done", { id: linkId })).body.updated, false);
   assert.equal(rubika("editMessageText").length, 1);
 }
+// Link-expired and link_failed notices are replies to the original request when the job has no status message of its own.
+{
+  const env = await fresh();
+  const jobId = addJob(env, { status_mid: null, reply_mid: "expired-original" });
+  const linkInsert = env.DB.db.prepare("INSERT INTO dl_links(job_id,remote_path,expires_at) VALUES(?,?,?)")
+    .run(jobId, "/Rubika-Agent/tmp-links/dl" + jobId + "-12345678.mp4", Date.now() - 1);
+  assert.equal((await call(env, "/api/dl/expired_done", { id: Number(linkInsert.lastInsertRowid) })).body.updated, true);
+  assert.equal(rubika("sendMessage").length, 1);
+  assert.equal(rubika("sendMessage")[0].body.reply_to_message_id, "expired-original");
+  assert.equal(rubika("sendMessage")[0].body.text, sourceAssignmentText("EXPIRED_TEXT"));
+  assert.equal(rubika("editMessageText").length, 0);
+}
+{
+  const env = await fresh();
+  addJob(env, { status_mid: null, reply_mid: "link-failed-original" });
+  const item = (await call(env, "/api/dl/next", {})).body.item;
+  await call(env, "/api/dl/mark", { id: item.id, status: "sending" });
+  assert.equal((await call(env, "/api/dl/mark", { id: item.id, status: "link_failed", reason: "link_unavailable" })).body.updated, true);
+  assert.equal(rubika("sendMessage").length, 1);
+  assert.equal(rubika("sendMessage")[0].body.reply_to_message_id, "link-failed-original");
+  assert.equal(rubika("sendMessage")[0].body.text, sourceObjectText("link_unavailable"));
+  assert.equal(rubika("editMessageText").length, 0);
+}
 // All new public API endpoints reject missing and invalid bearer tokens.
 {
   const env = await fresh();
