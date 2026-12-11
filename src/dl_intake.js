@@ -63,6 +63,7 @@ export async function ensureDlTables(env) {
     env.DB.prepare("CREATE TABLE IF NOT EXISTS dl_links (id INTEGER PRIMARY KEY AUTOINCREMENT, job_id INTEGER NOT NULL, remote_path TEXT NOT NULL, expires_at INTEGER NOT NULL, deleted_at INTEGER)"),
     env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_dl_links_expiry ON dl_links(deleted_at, expires_at)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS dl_cache (key TEXT PRIMARY KEY, file_id TEXT NOT NULL, created_at INTEGER NOT NULL)"),
+    env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_dl_cache_created ON dl_cache(created_at)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS dl_members (user_guid TEXT PRIMARY KEY, last_at INTEGER NOT NULL)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS dl_pending (chat_id TEXT NOT NULL, sender TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'quality', key TEXT NOT NULL, platform TEXT, canonical TEXT NOT NULL, needs_resolve INTEGER NOT NULL DEFAULT 0, req_mid TEXT NOT NULL, ask_mid TEXT, created_at INTEGER NOT NULL, PRIMARY KEY (chat_id, sender))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS art_group_msgs (chat_id TEXT NOT NULL, message_id TEXT NOT NULL, sender TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (chat_id, message_id))"),

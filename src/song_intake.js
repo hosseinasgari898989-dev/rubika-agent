@@ -58,6 +58,7 @@ export async function ensureSongTables(env) {
     await env.DB.batch([
       p("CREATE TABLE IF NOT EXISTS song_jobs (id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL, kind TEXT NOT NULL, url TEXT, needs_resolve INTEGER NOT NULL DEFAULT 0, file_id TEXT, file_name TEXT, file_size INTEGER, chat_id TEXT NOT NULL, reply_mid TEXT NOT NULL, status_mid TEXT, sender TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'queued', error TEXT, out_file_id TEXT, caption TEXT, steps TEXT, progress_at INTEGER NOT NULL DEFAULT 0, tries INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, claimed_at INTEGER, done_at INTEGER)"),
       p("CREATE TABLE IF NOT EXISTS song_cache (key TEXT PRIMARY KEY, file_id TEXT NOT NULL, caption TEXT, created_at INTEGER NOT NULL)"),
+      p("CREATE INDEX IF NOT EXISTS song_cache_created ON song_cache(created_at)"),
       p("CREATE TABLE IF NOT EXISTS song_members (user_guid TEXT PRIMARY KEY, last_at INTEGER NOT NULL)"),
       p("CREATE TABLE IF NOT EXISTS song_msgs (chat_id TEXT NOT NULL, message_id TEXT NOT NULL, file_id TEXT NOT NULL, file_name TEXT, size INTEGER, created_at INTEGER NOT NULL, PRIMARY KEY(chat_id,message_id))"),
       p("CREATE INDEX IF NOT EXISTS song_jobs_status ON song_jobs(status, id)"),
