@@ -28,6 +28,9 @@ def run(env: dict, argv: list[str]) -> int:
         print("dl_cleanup_mega_unavailable")
         return 1
     try:
+        if not dl_mega_link.ensure_folders():
+            print("dl_cleanup_mega_unavailable")
+            return 1
         for item in items:
             try:
                 result = dl_mega_link.delete_if_present(str(item.get("remote_path") or ""))

@@ -59,6 +59,17 @@ def logout(runner=subprocess.run) -> None:
             pass
 
 
+def ensure_folders(runner=subprocess.run) -> bool:
+    """Creates /Rubika-Agent/tmp-links on the download account when it is missing (a brand new account has no folders). True when the folder exists afterwards."""
+    path = ROOT + "/" + TMP_DIR
+    try:
+        if runner(["mega-ls", path], capture_output=True, text=True, timeout=60, check=False).returncode == 0:
+            return True
+        runner(["mega-mkdir", "-p", path], capture_output=True, text=True, timeout=60, check=False)
+        return runner(["mega-ls", path], capture_output=True, text=True, timeout=60, check=False).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
 def make_link(local_path: str | Path, job_id: int, storage=None) -> tuple[str, str]:
     """Uploads the file under a unique name to /Rubika-Agent/tmp-links and returns (public_url, remote_path)."""
     storage = storage or MegaStorage(root=ROOT)
