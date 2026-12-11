@@ -38,8 +38,9 @@ def ensure_megacmd(runner=subprocess.run, which=shutil.which) -> bool:
 
 
 def login(env: dict, runner=subprocess.run) -> bool:
-    email = env.get("MEGA_EMAIL", "")
-    password = env.get("MEGA_PASSWORD", "")
+    # Temporary download links live on their OWN MEGA account (not the Vault account MEGA_EMAIL). No fallback to the Vault account.
+    email = env.get("MEGA_DL_EMAIL", "")
+    password = env.get("MEGA_DL_PASSWORD", "")
     if not email or not password:
         return False
     try:
