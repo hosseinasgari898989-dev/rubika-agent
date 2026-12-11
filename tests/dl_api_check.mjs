@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { handleDlApi } from "../src/dl_api.js";
 import { runDlLinkCleanupDispatch } from "../src/dl_cron.js";
 import { cleanupCaches, CACHE_KEEP_MS, CACHE_BATCH, LEGACY_YT_CUTOFF_MS } from "../src/cache_cleanup.js";
-import { handleDlGroup, LOWER_QUALITY_CANCEL_TEXT, PENDING_EXPIRED_TEXT, lowerQualityQuestionText, resetDlTablesFlagForTests, runDlOwnerCommand, settleStuckSending } from "../src/dl_intake.js";
+import { handleDlGroup, LOWER_QUALITY_CANCEL_TEXT, PENDING_EXPIRED_TEXT, PENDING_REPLACED_TEXT, lowerQualityQuestionText, resetDlTablesFlagForTests, runDlOwnerCommand, savePending, settleStuckSending } from "../src/dl_intake.js";
 import { handleSongGroup, resetSongTablesForTests, ensureSongTables } from "../src/song_intake.js";
 
 const TOKEN = "t".repeat(40);
@@ -606,6 +606,25 @@ for (const [platform, key, canonical] of [
   assert.equal(await handleDlGroup(env, ctx, busyEvent), true); await Promise.all(pending);
   assert.equal(env.DB.db.prepare("SELECT COUNT(*) c FROM dl_jobs").get().c, 3);
   assert.match(rubika("sendMessage").at(-1).body.text, /چند دانلود در جریان/);
+}
+
+// A newer question from the same member replaces the older one and closes the old message; the same message id and other members are untouched.
+{
+  const env = await fresh();
+  const ev = { chat: GROUP, mid: "req-1", sender: "u0B" };
+  const request = { key: "yt:abcdefghijk", platform: "youtube", canonical: "https://www.youtube.com/watch?v=abcdefghijk", needsResolve: false };
+  await savePending(env, ev, "quality", request, "ask-1");
+  await savePending(env, { ...ev, mid: "req-2" }, "songvideo", request, "ask-2");
+  const rows = env.DB.db.prepare("SELECT kind, ask_mid FROM dl_pending WHERE sender='u0B'").all();
+  assert.equal(rows.length, 1); assert.equal(rows[0].kind, "songvideo"); assert.equal(rows[0].ask_mid, "ask-2");
+  assert.equal(rubika("editMessageText").length, 1);
+  assert.equal(rubika("editMessageText")[0].body.message_id, "ask-1");
+  assert.equal(rubika("editMessageText")[0].body.text, PENDING_REPLACED_TEXT);
+  await savePending(env, { ...ev, mid: "req-3" }, "lowerquality", request, "ask-2");
+  assert.equal(rubika("editMessageText").length, 1);
+  await savePending(env, { ...ev, sender: "u0C", mid: "req-4" }, "quality", request, "ask-9");
+  assert.equal(env.DB.db.prepare("SELECT COUNT(*) c FROM dl_pending").get().c, 2);
+  assert.equal(rubika("editMessageText").length, 1);
 }
 
 console.log("dl_api: all checks passed");
