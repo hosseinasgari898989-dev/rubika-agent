@@ -249,7 +249,7 @@ def compress_video(video: str, workdir: str) -> str | None:
 
 
 def try_send(env: dict, item: dict, token: str, path: str, mark, state: dict) -> bool:
-    """One full attempt: upload, then post. state: sending (job already marked), gone (job expired), file_id."""
+    """One full attempt: upload, then post. state: sending (job already marked), gone (job expired), uncertain (the post may exist: never resend), file_id."""
     try:
         file_id = upload_video(token, path)
     except Exception as exc:
@@ -262,8 +262,12 @@ def try_send(env: dict, item: dict, token: str, path: str, mark, state: dict) ->
         state["sending"] = True
     try:
         _rubika(token, "sendFile", {"chat_id": item["chat_id"], "file_id": file_id, "reply_to_message_id": item["reply_mid"]})
-    except Exception as exc:
+    except RuntimeError as exc:  # explicit Rubika rejection ("rubika_<method>_<status>"): nothing was posted, a retry is safe
         print("dl_send_failed", type(exc).__name__, flush=True)
+        return False
+    except Exception as exc:  # timeout, network error or unreadable answer: the video may already be posted, never resend
+        print("dl_send_uncertain", type(exc).__name__, flush=True)
+        state["uncertain"] = True
         return False
     state["file_id"] = file_id
     return True
@@ -313,7 +317,7 @@ def process(env: dict, item: dict) -> str:
             return error or "download_failed"
         if os.path.getsize(video) > max_bytes(env):
             return send_link(env, item, video, mark)
-        state = {"sending": False, "gone": False, "file_id": None}
+        state = {"sending": False, "gone": False, "uncertain": False, "file_id": None}
         small = None
         # Ladder: send, retry, compressed copy, compressed retry, then a temporary MEGA link.
         for stage in ("original", "original", "compressed", "compressed"):
@@ -327,6 +331,12 @@ def process(env: dict, item: dict) -> str:
                 break
             if state["gone"]:
                 return "job_no_longer_running"
+            if state["uncertain"]:  # the post may exist: never resend and never post a MEGA link; the member is told the result is unknown
+                try:
+                    mark({"status": "uncertain"})
+                except Exception:
+                    pass  # the Worker turns a stuck "sending" job into "uncertain" later
+                return "send_uncertain"
         if state["file_id"] is None:
             return send_link(env, item, video, mark, sending=state["sending"], reason="send_failed")
     payload = {"status": "done", "file_id": state["file_id"]}
