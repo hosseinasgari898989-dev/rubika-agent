@@ -1,4 +1,5 @@
 import unittest
+import urllib.error
 from unittest import mock
 
 from agent.source import media_download as md
@@ -153,6 +154,40 @@ class ProcessTest(unittest.TestCase):
             logout.assert_called_once()
         self.assertEqual([m["status"] for m in self.rec.marks], ["sending", "link"])
         self.assertEqual(self.rec.marks[-1]["remote_path"], "/Rubika-Agent/tmp-links/dl7-12345678.mp4")
+
+    def test_send_timeout_or_network_error_is_uncertain_and_never_resent(self):
+        def fake_download(url, workdir, env, quality=480):
+            return self._download_ok(workdir), "ABCDE12345", ""
+        errors = [TimeoutError("timed out"), OSError("connection reset"), urllib.error.URLError("unreachable"), ValueError("bad json")]
+        for error in errors:
+            with self.subTest(error=type(error).__name__):
+                self.rec.marks.clear()
+                with mock.patch.object(md, "download", fake_download), \
+                        mock.patch.object(md, "upload_video", return_value="fid") as upload, \
+                        mock.patch.object(md, "_rubika", side_effect=error) as rubika, \
+                        mock.patch.object(md, "compress_video") as compress, \
+                        mock.patch.object(md, "send_link") as send_link:
+                    self.assertEqual(md.process(ENV, ITEM), "send_uncertain")
+                    upload.assert_called_once()
+                    rubika.assert_called_once()
+                    compress.assert_not_called()
+                    send_link.assert_not_called()
+                self.assertEqual([m["status"] for m in self.rec.marks], ["sending", "uncertain"])
+
+    def test_timeout_after_an_explicit_rejection_stops_the_ladder(self):
+        def fake_download(url, workdir, env, quality=480):
+            return self._download_ok(workdir), "ABCDE12345", ""
+        with mock.patch.object(md, "download", fake_download), \
+                mock.patch.object(md, "upload_video", side_effect=["fid1", "fid2"]) as upload, \
+                mock.patch.object(md, "_rubika", side_effect=[RuntimeError("rubika_sendFile_INVALID_INPUT"), TimeoutError("timed out")]) as rubika, \
+                mock.patch.object(md, "compress_video") as compress, \
+                mock.patch.object(md, "send_link") as send_link:
+            self.assertEqual(md.process(ENV, ITEM), "send_uncertain")
+            self.assertEqual(upload.call_count, 2)
+            self.assertEqual(rubika.call_count, 2)
+            compress.assert_not_called()
+            send_link.assert_not_called()
+        self.assertEqual([m["status"] for m in self.rec.marks], ["sending", "uncertain"])
 
     def test_mega_failure_marks_link_failed(self):
         def fake_download(url, workdir, env, quality=480):
