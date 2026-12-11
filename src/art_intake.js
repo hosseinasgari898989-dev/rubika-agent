@@ -23,8 +23,6 @@ const MEMBER_COMMANDS = [
   { command: "quota", description: "سهمیهٔ ارسال آرت من" },
 ];
 const MUTE_MS = 30 * 60000;
-const REQUEST_NOTIFY_GAP_MS = 24 * 60 * 60 * 1000;
-const REQUEST_NOTIFY_DAILY = 15;
 const nowIso = () => new Date().toISOString();
 const dayStartIso = () => nowIso().slice(0, 10) + "T00:00:00.000Z";
 const kb = (rows) => ({ rows: rows.map((r) => ({ buttons: r.map(([t, id]) => ({ id, type: "Simple", button_text: t })) })) });
@@ -95,10 +93,10 @@ const MEMBER_HELP = [
 const OWNER_HELP = [
   "🎨 دستورهای آرت (مالک)",
   "",
-  "/دسترسی [@یوزر یا #شماره] N — N ارسال به سهمیه اضافه شود (بدون هدف: آخرین درخواست‌دهنده)",
+  "/دسترسی @یوزر یا #شماره N — N ارسال به سهمیه اضافه شود (در گروه: روی پیام عضو ریپلای کن)",
   "/حذف_دسترسی @یوزر — سهمیه صفر",
-  "/مسدود [@یوزر یا #شماره] [مدت: ۲ روز یا ۳ ساعت] — بدون مدت یعنی دائمی",
-  "/انبن [@یوزر یا #شماره] — رفع مسدودیت",
+  "/مسدود @یوزر یا #شماره [مدت: ۲ روز یا ۳ ساعت] — بدون مدت یعنی دائمی",
+  "/انبن @یوزر یا #شماره — رفع مسدودیت",
   "/لیست — فهرست اعضا با سهمیه و وضعیت",
   "/لیست_ارسال — آرت‌های در انتظار بررسی",
   "/پاکسازی_آزمایشی — پاک کردن همهٔ داده‌های آرت (اعضا، ارسال‌ها، صف) با دکمهٔ تأیید؛ قبل از باز کردن گیت",
@@ -138,17 +136,6 @@ async function memberFor(env, chat, sender) {
     return env.DB.prepare("SELECT * FROM art_members WHERE id = ?").bind(member.id).first();
   }
   return member;
-}
-
-async function notifyOwnerRequest(env, ownerChat, member) {
-  if (!ownerChat) return;
-  if (member.last_request_at && Date.parse(member.last_request_at) > Date.now() - REQUEST_NOTIFY_GAP_MS) return;
-  const today = await env.DB.prepare("SELECT COUNT(*) AS c FROM art_members WHERE last_request_at >= ?").bind(dayStartIso()).first();
-  if (Number(today && today.c || 0) >= REQUEST_NOTIFY_DAILY) return;
-  await env.DB.prepare("UPDATE art_members SET last_request_at = ? WHERE id = ?").bind(nowIso(), member.id).run();
-  await say(env, ownerChat, "🎨 درخواست دسترسی ارسال آرت از " + memberLabel(member) + "\nیکی را انتخاب کن (یا با /دسترسی N):",
-    kb([[["✅ ۱ ارسال", "art_g_" + member.id + "_1"], ["✅ ۳ ارسال", "art_g_" + member.id + "_3"], ["✅ ۵ ارسال", "art_g_" + member.id + "_5"]],
-      [["⛔ مسدود", "art_b_" + member.id]]]));
 }
 
 async function handleMember(env, ev, file, ownerChat) {
@@ -191,11 +178,6 @@ async function handleMember(env, ev, file, ownerChat) {
     return;
   }
   if (!isImageFile(file.name, file.size)) { await say(env, ev.chat, "فقط عکس (jpg / png / webp تا ۱۵ مگابایت) پذیرفته می‌شود."); return; }
-  if (Number(member.quota) <= 0) {
-    await say(env, ev.chat, "هنوز سهمیهٔ ارسال آرت نداری. درخواستت برای مالک فرستاده شد؛ پس از تأیید خبرت می‌کنم.");
-    await notifyOwnerRequest(env, ownerChat, member);
-    return;
-  }
   if (member.last_submit_at && Date.now() - Date.parse(member.last_submit_at) < MIN_GAP_MS) { await say(env, ev.chat, "کمی صبر کن و بعد عکس بعدی را بفرست."); return; }
   const pending = await env.DB.prepare("SELECT COUNT(*) AS c FROM art_submissions WHERE member_id = ? AND status = 'pending'").bind(member.id).first();
   if (Number(pending && pending.c || 0) >= MAX_PENDING) { await say(env, ev.chat, "۳ آرت‌ات هنوز در انتظار بررسی است؛ بعد از تعیین تکلیفشان دوباره بفرست."); return; }
@@ -231,7 +213,7 @@ async function resolveMember(env, target) {
   if (/^u0/i.test(target || "")) return memberByGuid(env, target);
   if (target && target[0] === "#") return env.DB.prepare("SELECT * FROM art_members WHERE id = ?").bind(Number(target.slice(1)) || 0).first();
   if (target && target[0] === "@") return env.DB.prepare("SELECT * FROM art_members WHERE lower(username) = ?").bind(target.slice(1).toLowerCase()).first();
-  return env.DB.prepare("SELECT * FROM art_members WHERE last_request_at IS NOT NULL ORDER BY last_request_at DESC LIMIT 1").first();
+  return null;
 }
 
 async function decide(env, ownerChat, id, approve, noCredit = false) {
@@ -308,6 +290,7 @@ async function handleOwner(env, ev, ownerChat) {
     await say(env, chat, rows.length ? "🕒 در انتظار بررسی (" + rows.length + "):\n" + rows.map((r) => "#" + r.id + " — " + memberLabel({ id: r.mid, username: r.username, display: r.display })).join("\n") + "\n\nپیش‌نمایش هرکدام در همین چت (بالاتر) با دکمه‌های تأیید/رد است." : "هیچ آرتی در انتظار بررسی نیست.");
     return;
   }
+  if (!cmd.target) { await say(env, chat, "با @یوزرنیم یا #شماره مشخص کن."); return; }
   const member = await resolveMember(env, cmd.target);
   if (member && cmd.cmd === "idinfo") { await sendIdCard(env, chat, member); return; }
   if (!member) { await say(env, chat, "عضو پیدا نشد. با @یوزرنیم یا #شماره مشخص کن."); return; }
