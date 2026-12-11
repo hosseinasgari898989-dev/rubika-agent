@@ -8,6 +8,7 @@ import { handleBackupApi } from "./backup_api.js";
 import { handleSongApi } from "./song_api.js";
 import { runD1Guard } from "./d1_guard.js";
 import { expirePendingQuestions, runDlLinkCleanupDispatch } from "./dl_cron.js";
+import { cleanupCaches } from "./cache_cleanup.js";
 
 export default {
   async fetch(request, env, ctx) {
@@ -47,6 +48,8 @@ export default {
       if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(questions); else await questions;
       const cleanup = runDlLinkCleanupDispatch(env).catch(() => {});
       if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(cleanup); else await cleanup;
+      const caches = cleanupCaches(env).catch(() => {});
+      if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(caches); else await caches;
     }
   },
 };

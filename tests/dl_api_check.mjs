@@ -4,8 +4,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { handleDlApi } from "../src/dl_api.js";
 import { runDlLinkCleanupDispatch } from "../src/dl_cron.js";
+import { cleanupCaches, CACHE_KEEP_MS, CACHE_BATCH, LEGACY_YT_CUTOFF_MS } from "../src/cache_cleanup.js";
 import { handleDlGroup, LOWER_QUALITY_CANCEL_TEXT, PENDING_EXPIRED_TEXT, lowerQualityQuestionText, resetDlTablesFlagForTests } from "../src/dl_intake.js";
-import { handleSongGroup, resetSongTablesForTests } from "../src/song_intake.js";
+import { handleSongGroup, resetSongTablesForTests, ensureSongTables } from "../src/song_intake.js";
 
 const TOKEN = "t".repeat(40);
 const DL_API_SOURCE = readFileSync(new URL("../src/dl_api.js", import.meta.url), "utf8");
@@ -532,4 +533,40 @@ for (const [platform, key, canonical] of [
   assert.equal(calls.filter((c) => c.url.includes("/dl-link-cleanup.yml/dispatches")).length, 1);
 }
 
+// Cache cleanup: 60-day TTL, one-time purge of old yt: rows, indexes, at most once an hour.
+{
+  const env = await fresh();
+  await ensureSongTables(env);
+  const now = LEGACY_YT_CUTOFF_MS + 100 * 86400000;
+  const old = now - CACHE_KEEP_MS - 1000;
+  const recent = now - 1000;
+  const dlInsert = env.DB.db.prepare("INSERT INTO dl_cache(key,file_id,created_at) VALUES(?,?,?)");
+  dlInsert.run("yt:aaaaaaaaaaa:720", "f1", LEGACY_YT_CUTOFF_MS - 1000);
+  dlInsert.run("yt:bbbbbbbbbbb:480", "f2", recent);
+  dlInsert.run("ig:OLD0000000", "f3", old);
+  dlInsert.run("ig:NEW0000000", "f4", recent);
+  const songInsert = env.DB.db.prepare("INSERT INTO song_cache(key,file_id,caption,created_at) VALUES(?,?,?,?)");
+  songInsert.run("song:old", "s1", null, old);
+  songInsert.run("song:new", "s2", null, recent);
+  assert.deepEqual(await cleanupCaches(env, now), { legacy: 1, dl: 1, song: 1 });
+  assert.deepEqual(env.DB.db.prepare("SELECT key FROM dl_cache ORDER BY key").all().map((r) => r.key), ["ig:NEW0000000", "yt:bbbbbbbbbbb:480"]);
+  assert.deepEqual(env.DB.db.prepare("SELECT key FROM song_cache").all().map((r) => r.key), ["song:new"]);
+  assert.equal(env.DB.db.prepare("SELECT value FROM panel_state WHERE key='dl_cache_yt_purged_v1'").get().value, "true");
+  assert.deepEqual(await cleanupCaches(env, now + 60000), { skipped: "recent" });
+  const indexes = env.DB.db.prepare("SELECT name FROM sqlite_master WHERE type='index'").all().map((r) => r.name);
+  assert.ok(indexes.includes("idx_dl_cache_created") && indexes.includes("song_cache_created"));
+  assert.deepEqual(await cleanupCaches({}, now), { skipped: "no_db" });
+}
+// Cleanup works in batches of at most 500 rows per run.
+{
+  const env = await fresh();
+  await ensureSongTables(env);
+  const now = LEGACY_YT_CUTOFF_MS + 100 * 86400000;
+  const insert = env.DB.db.prepare("INSERT INTO dl_cache(key,file_id,created_at) VALUES(?,?,?)");
+  for (let i = 0; i < CACHE_BATCH + 1; i += 1) insert.run("ig:BATCH" + String(i).padStart(6, "0"), "f", now - CACHE_KEEP_MS - 1000);
+  await cleanupCaches(env, now);
+  assert.equal(env.DB.db.prepare("SELECT COUNT(*) AS c FROM dl_cache").get().c, 1);
+  await cleanupCaches(env, now + 61 * 60000);
+  assert.equal(env.DB.db.prepare("SELECT COUNT(*) AS c FROM dl_cache").get().c, 0);
+}
 console.log("dl_api: all checks passed");
