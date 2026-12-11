@@ -1,7 +1,7 @@
 {
   "candidate_pool_count": 76,
   "candidate_pool_size": 76,
-  "completed_at": "2026-12-11T02:34:07+00:00",
+  "completed_at": "2026-12-11T03:04:14+00:00",
   "discovered_candidate_count": 96,
   "duplicate_count": 0,
   "duplicate_within_report_count": 0,
@@ -47,7 +47,7 @@
   },
   "queue_status": "no_new_candidates",
   "received_count": 0,
-  "report_generated_at": "2026-12-11T02:33:57.459633+00:00",
+  "report_generated_at": "2026-12-11T03:04:03.660068+00:00",
   "schema_version": 1,
   "selected_external_ids": [],
   "selected_source_distribution": {},
