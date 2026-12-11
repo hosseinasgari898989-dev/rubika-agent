@@ -12,6 +12,7 @@ const LIMIT_MS = 10 * 60 * 1000;
 const YT_LIMIT_MS = 30 * 60 * 1000;
 const PENDING_MS = 3 * 60 * 1000;
 export const PENDING_EXPIRED_TEXT = "⌛ این درخواست منقضی شد؛ اگر هنوز لازم داری دوباره بفرست.";
+export const PENDING_REPLACED_TEXT = "↪️ این سؤال با درخواست جدیدت جایگزین شد.";
 const WINDOW_MS = 30 * 60 * 1000;
 const RUNNING_WINDOW_MS = 110 * 60 * 1000;
 const SENDING_WINDOW_MS = 90 * 60 * 1000;
@@ -257,6 +258,11 @@ export async function sendVideoAlongsideSong(env, ev, req, isOwner) {
 // ---------- Questions to the member (YouTube quality, "send the video too?"). ONE message: the question is edited into the status, never a second message.
 // Only the member who triggered a question can answer it; a reply to any other message is ignored.
 export async function savePending(env, ev, kind, req, askMid) {
+  // One open question per member (primary key chat_id + sender): close the older question message before the new row replaces it.
+  const older = await env.DB.prepare("DELETE FROM dl_pending WHERE chat_id = ? AND sender = ? RETURNING ask_mid").bind(ev.chat, ev.sender).first();
+  if (older && older.ask_mid && String(older.ask_mid) !== String(askMid)) {
+    try { await rb(env, "editMessageText", { chat_id: ev.chat, message_id: String(older.ask_mid), text: PENDING_REPLACED_TEXT }); } catch {}
+  }
   await env.DB.prepare("INSERT OR REPLACE INTO dl_pending (chat_id, sender, kind, key, platform, canonical, needs_resolve, req_mid, ask_mid, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
     .bind(ev.chat, ev.sender, kind, req.key, req.platform, req.canonical, req.needsResolve ? 1 : 0, ev.mid, askMid, Date.now()).run();
 }

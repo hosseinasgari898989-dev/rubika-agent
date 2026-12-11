@@ -1,6 +1,6 @@
 import { parseSongRequest } from "./song_links.js";
 import { ensureDlTables, sendVideoAlongsideSong, takePendingAnswer, savePending, sendQuestion, videoPossible } from "./dl_intake.js";
-import { parseYesNo } from "./dl_links.js";
+import { parseQualityAnswer, parseYesNo } from "./dl_links.js";
 import { expirePendingQuestions } from "./dl_cron.js";
 
 const DEFAULT_GROUP = "g0HOrsP0541eac40b98b1ac48a542eac";
@@ -17,6 +17,7 @@ const dayStart = (now) => Date.parse(new Date(now).toISOString().slice(0, 10) + 
 
 export const UNCERTAIN_TEXT = "⚠️ نتیجهٔ ارسال نامعلوم است؛ اگر آهنگ نیامد، چند دقیقه بعد دوباره بفرست.";
 export const FAIL_TEXT = "❌ انجام نشد؛ کمی بعد دوباره امتحان کن.";
+const QUALITY_TEXT = "🎞 کیفیت ویدیو را بنویس (فقط عدد): ۳۶۰ یا ۴۸۰ یا ۷۲۰\nروی همین پیام ریپلای کن.\n⏱ تا ۳ دقیقه فرصت داری.";
 
 export const toFa = (n) => String(n).replace(/\d/g, (d) => DIGITS[d]);
 
@@ -263,7 +264,7 @@ async function processSongRequest(env, ev, file, req, opts = {}) {
   const alsoVideo = async () => {
     if (!opts.withVideo || req.mode !== "link" || !req.ok || !req.canonical) return;
     try {
-      await sendVideoAlongsideSong(env, ev, { platform: req.platform, key: req.key, canonical: req.canonical, needsResolve: Boolean(req.needsResolve) }, isOwner);
+      await sendVideoAlongsideSong(env, ev, { platform: req.platform, key: req.key, canonical: req.canonical, needsResolve: Boolean(req.needsResolve), quality: opts.videoQuality ?? undefined }, isOwner);
     } catch { /* ignore */ }
   };
 
@@ -331,10 +332,20 @@ async function askVideoOrRun(env, ev, file, req) {
   await savePending(env, ev, "songvideo", req, askMid);
 }
 
-async function finishSongQuestion(env, ev, pending, wantVideo) {
+async function finishSongQuestion(env, ev, pending, wantVideo, videoQuality = null) {
   await rb(env, "deleteMessage", { chat_id: ev.chat, message_id: String(ev.mid) }); // the member's answer
+  // YouTube + yes: nothing starts yet; the same message becomes the quality question and the member's answer starts everything.
+  if (wantVideo && videoQuality === null && pending.platform === "youtube") {
+    const edited = await rb(env, "editMessageText", { chat_id: ev.chat, message_id: String(pending.ask_mid), text: QUALITY_TEXT });
+    if (edited.ok) {
+      await savePending(env, { chat: ev.chat, sender: ev.sender, mid: pending.req_mid }, "songvideoq",
+        { key: pending.key, platform: pending.platform, canonical: pending.canonical, needsResolve: Boolean(pending.needs_resolve) }, String(pending.ask_mid));
+      return;
+    }
+    videoQuality = 480; // the question could not be shown: keep the old default instead of losing the request
+  }
   const req = { request: true, mode: "link", ok: true, key: pending.key, platform: pending.platform, canonical: pending.canonical, needsResolve: Boolean(pending.needs_resolve) };
-  await processSongRequest(env, { ...ev, mid: pending.req_mid }, null, req, { statusMid: pending.ask_mid, withVideo: wantVideo });
+  await processSongRequest(env, { ...ev, mid: pending.req_mid }, null, req, { statusMid: pending.ask_mid, withVideo: wantVideo, videoQuality });
 }
 
 export async function handleSongGroup(env, ctx, ev, file) {
@@ -366,7 +377,14 @@ export async function handleSongGroup(env, ctx, ev, file) {
     const req = parseSongRequest(ev.text);
     if (!req) {
       const answer = parseYesNo(ev.text);
-      if (answer === null) return false;
+      if (answer === null) {
+        const quality = parseQualityAnswer(ev.text);
+        if (quality === null) return false;
+        const pendingQuality = await takePendingAnswer(env, ev, "songvideoq");
+        if (!pendingQuality) return false;
+        wu(finishSongQuestion(env, ev, pendingQuality, true, quality));
+        return true;
+      }
       const pending = await takePendingAnswer(env, ev, "songvideo");
       if (!pending) return false;
       wu(finishSongQuestion(env, ev, pending, answer));

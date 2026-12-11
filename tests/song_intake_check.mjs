@@ -431,6 +431,8 @@ await send(allowedYoutube);
 const ytAskMid = rbc("sendMessage")[0].responseMessageId;
 ok(jobs().length === 0 && dlJobs().length === 0, "YouTube song request waits for video answer");
 await send(ev({ text: "بله", sender: "yt-allowed", replyTo: ytAskMid }));
+ok(jobs().length === 0 && dlJobs().length === 0 && ghc().length === 0, "YouTube yes asks the quality first and queues nothing yet");
+await send(ev({ text: "480", sender: "yt-allowed", replyTo: ytAskMid }));
 DJ = dlJobs();
 J = jobs();
 ok(J.length === 1 && DJ.length === 1 && J[0].url === DJ[0].canonical && DJ[0].key === "yt:abcdefghijk:480", "YouTube song link creates the matching quality-480 video job");
@@ -479,6 +481,48 @@ const isolatedAskMid = rbc("sendMessage")[0].responseMessageId;
 await send(ev({ text: "بله", sender: "u1", replyTo: isolatedAskMid }));
 ok(jobs().length === 1 && jobs()[0].status === "queued" && ghc().length === 1, "downloader throw does not break the song job or dispatch");
 ok(dlJobs().length === 0 && rbc("sendMessage").length === 1 && noVideoMessage(), "downloader throw creates no video job or extra message");
+
+// YouTube companion video: after "yes" the member picks the quality (360/480/720) before anything starts.
+const ytq = async (sender) => { setup(); await enableDownloaderForSongTest(); await send(ev({ text: "// " + YT_LINK, sender })); return rbc("sendMessage")[0].responseMessageId; };
+{
+  const askMid = await ytq("yq1");
+  const yes = ev({ text: "بله", sender: "yq1", replyTo: askMid });
+  await send(yes);
+  const edits = rbc("editMessageText").filter((c) => c.body.message_id === askMid);
+  ok(edits.length === 1 && edits[0].body.text.includes("۷۲۰"), "yes on a YouTube link edits the question into the quality question");
+  ok(rbc("sendMessage").length === 1 && jobs().length === 0 && dlJobs().length === 0 && ghc().length === 0, "quality question: no extra message, nothing queued yet");
+  const pend = rows("SELECT kind, ask_mid FROM dl_pending WHERE sender='yq1'");
+  ok(pend.length === 1 && pend[0].kind === "songvideoq" && pend[0].ask_mid === askMid, "pending row is kind songvideoq on the same message");
+  ok(rbc("deleteMessage").some((c) => c.body.message_id === yes.mid), "the yes answer is deleted");
+  ok((await send(ev({ text: "1080", sender: "yq1", replyTo: askMid }))) === false, "invalid quality is ignored");
+  ok((await send(ev({ text: "720", sender: "other", replyTo: askMid }))) === false, "another member cannot answer the quality question");
+  ok((await send(ev({ text: "720", sender: "yq1", replyTo: "different" }))) === false, "reply to another message is ignored");
+  ok(jobs().length === 0 && rows("SELECT COUNT(*) AS c FROM dl_pending")[0].c === 1, "ignored answers change nothing");
+  const q = ev({ text: "۷۲۰", sender: "yq1", replyTo: askMid });
+  ok((await send(q)) === true, "quality answer is consumed");
+  ok(jobs().length === 1 && dlJobs().length === 1 && dlJobs()[0].key === "yt:abcdefghijk:720", "720 creates the song job and a 720 video job");
+  ok(jobs()[0].status_mid === askMid && ghc().length === 2, "question message becomes the song status; both workflows dispatched");
+  ok(rbc("deleteMessage").some((c) => c.body.message_id === q.mid) && rows("SELECT COUNT(*) AS c FROM dl_pending")[0].c === 0, "quality answer deleted and pending row cleared");
+}
+{
+  const askMid = await ytq("yq2");
+  await send(ev({ text: "نه", sender: "yq2", replyTo: askMid }));
+  ok(jobs().length === 1 && dlJobs().length === 0 && rows("SELECT COUNT(*) AS c FROM dl_pending")[0].c === 0, "no on a YouTube link: song only");
+  ok(!rbc("editMessageText").some((c) => String(c.body.text || "").includes("۷۲۰")), "no on a YouTube link never asks the quality");
+}
+{
+  const askMid = await ytq("yq3");
+  await send(ev({ text: "بله", sender: "yq3", replyTo: askMid }));
+  h.db.prepare("UPDATE dl_pending SET created_at=? WHERE sender='yq3'").run(Date.now() - 3 * 60 * 1000 - 1);
+  ok((await send(ev({ text: "480", sender: "yq3", replyTo: askMid }))) === false && jobs().length === 0 && dlJobs().length === 0, "a late quality answer queues nothing");
+  const last = rbc("editMessageText").filter((c) => c.body.message_id === askMid).pop();
+  ok(last && last.body.text === PENDING_EXPIRED_TEXT, "a late quality answer edits the question to the expired text");
+}
+{
+  setup();
+  await prepareDownloaderTablesForSongTest();
+  ok((await send(ev({ text: "720", sender: "nobody" }))) === false && dlJobs().length === 0, "a bare quality number without a pending question is ignored");
+}
 
 // ---- YouTube: only Shorts are allowed for songs
 const SHORTS = "https://www.youtube.com/shorts/abcdefghijk";
