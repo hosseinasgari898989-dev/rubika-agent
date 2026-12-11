@@ -1,5 +1,5 @@
 // Worker cron: keeps the two file_id caches small and removes old silent-YouTube cache rows once.
-// Rows older than 60 days are deleted in batches of at most 500, and the work runs at most once an hour.
+// Rows older than 60 days are deleted in batches of at most 500 rows per delete (dl_cache, song_cache and the one-time YouTube purge each have their own batch, so at most 1500 rows per run), and the work runs at most once an hour.
 import { ensureDlTables } from "./dl_intake.js";
 import { ensureSongTables } from "./song_intake.js";
 
