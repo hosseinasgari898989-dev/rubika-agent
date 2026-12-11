@@ -16,6 +16,8 @@ PY = sys.executable or "python3"
 YTDLP = [PY, "-m", "yt_dlp"]
 SEG_STARTS = (0, 20, 45, 75)
 HOSTS = ("instagram.com", "tiktok.com")
+YT_HOSTS = ("youtube.com", "www.youtube.com", "m.youtube.com")  # YouTube is accepted only as a Shorts link
+SHORTS_PATH = re.compile(r"^/shorts/[A-Za-z0-9_-]{11}/?$")
 BAD_WORDS = ("slowed", "reverb", "sped up", "speed up", "nightcore", "8d", "cover",
              "remix", "live", "karaoke", "instrumental", "edit", "mashup", "bootleg",
              "remake", "tiktok version")
@@ -127,6 +129,8 @@ def _valid_link(url):
         return False
     if u.scheme != "https" or creds:
         return False
+    if host in YT_HOSTS:
+        return SHORTS_PATH.fullmatch(u.path or "") is not None
     return any(host == d or host.endswith("." + d) for d in HOSTS)
 
 
@@ -156,21 +160,43 @@ def _meta(info):
     return (t, a) if t and a else None
 
 
-def _acquire(kind, ref, workdir, runner):
+def _yt_extra(ref, cookies, workdir):
+    """yt-dlp options for a YouTube link: Node runtime plus optional cookies. Returns (args, cookie_file or None)."""
+    try:
+        host = (urlparse(ref).hostname or "").lower()
+    except ValueError:
+        host = ""
+    if host not in YT_HOSTS:
+        return [], None
+    extra = ["--js-runtimes", "node"]
+    if not str(cookies or "").strip():
+        return extra, None
+    fd, cpath = tempfile.mkstemp(prefix="sf_ck_", suffix=".txt", dir=workdir)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(cookies)
+    return extra + ["--cookies", cpath], cpath
+
+
+def _acquire(kind, ref, workdir, runner, cookies=""):
     """Return (media_path or None, (title, artist) or None)."""
     if kind == "file":
         return ref, None
-    cp = _run(runner, YTDLP + ["-J", "--no-warnings", "--no-playlist", ref], LIST_TIMEOUT)
-    meta = _meta(_jload(_out(cp))) if _ok(cp) else None
-    if meta:
-        return None, meta
-    tmpl = os.path.join(workdir, "sf_src").replace("%", "%%") + ".%(ext)s"
-    cp = _run(runner, YTDLP + ["--no-playlist", "--no-warnings", "-f", "bestaudio/best",
-                               "--max-filesize", "50M", "-o", tmpl, ref], DL_TIMEOUT)
-    path = _find(workdir, "sf_src.") if _ok(cp) else None
-    if not path:
-        raise _Fail("download_failed")
-    return path, None
+    extra, cpath = _yt_extra(ref, cookies, workdir)
+    try:
+        cp = _run(runner, YTDLP + extra + ["-J", "--no-warnings", "--no-playlist", ref], LIST_TIMEOUT)
+        meta = _meta(_jload(_out(cp))) if _ok(cp) else None
+        if meta:
+            return None, meta
+        tmpl = os.path.join(workdir, "sf_src").replace("%", "%%") + ".%(ext)s"
+        cp = _run(runner, YTDLP + extra + ["--no-playlist", "--no-warnings", "-f", "bestaudio/best",
+                                           "--max-filesize", "50M", "-o", tmpl, ref], DL_TIMEOUT)
+        path = _find(workdir, "sf_src.") if _ok(cp) else None
+        if not path:
+            raise _Fail("download_failed")
+        return path, None
+    finally:
+        if cpath:
+            _rm(cpath)
 
 
 def _shazam(wav, runner):
@@ -459,7 +485,7 @@ def _tag(path, title, artist):
 # ---------------------------------------------------------------- main
 def _pipeline(kind, ref, workdir, emit, env, runner, session, keep):
     emit("acquire")
-    media, meta = _acquire(kind, ref, workdir, runner)
+    media, meta = _acquire(kind, ref, workdir, runner, str(env.get("YT_COOKIES") or ""))
     shz_url = ""
     if meta:
         title, artist = meta
