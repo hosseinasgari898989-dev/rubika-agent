@@ -135,5 +135,32 @@ class MegaLinkTests(unittest.TestCase):
                 self.assertNotIn("secrets.MEGA_PASSWORD", text)
 
 
+    def test_ensure_folders_creates_the_temp_directory_with_mkdir_p(self):
+        results = iter([1, 0, 0])
+        calls = []
+
+        def runner(args, **kwargs):
+            calls.append(args)
+            return subprocess.CompletedProcess(args, next(results), "", "")
+
+        self.assertTrue(mega.ensure_folders(runner=runner))
+        self.assertEqual(calls, [
+            ["mega-ls", "/Rubika-Agent/tmp-links"],
+            ["mega-mkdir", "-p", "/Rubika-Agent/tmp-links"],
+            ["mega-ls", "/Rubika-Agent/tmp-links"],
+        ])
+
+    def test_ensure_folders_skips_mkdir_when_the_directory_exists(self):
+        runner = mock.Mock(return_value=subprocess.CompletedProcess([], 0, "", ""))
+        self.assertTrue(mega.ensure_folders(runner=runner))
+        self.assertEqual([c.args[0] for c in runner.call_args_list], [["mega-ls", "/Rubika-Agent/tmp-links"]])
+
+    def test_ensure_folders_returns_false_when_the_directory_cannot_be_created(self):
+        failing = mock.Mock(return_value=subprocess.CompletedProcess([], 1, "", "failed"))
+        self.assertFalse(mega.ensure_folders(runner=failing))
+        broken = mock.Mock(side_effect=OSError("boom"))
+        self.assertFalse(mega.ensure_folders(runner=broken))
+
+
 if __name__ == "__main__":
     unittest.main()
