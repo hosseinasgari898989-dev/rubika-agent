@@ -14,6 +14,10 @@ const PENDING_MS = 3 * 60 * 1000;
 export const PENDING_EXPIRED_TEXT = "⌛ این درخواست منقضی شد؛ اگر هنوز لازم داری دوباره بفرست.";
 const WINDOW_MS = 30 * 60 * 1000;
 const RUNNING_WINDOW_MS = 110 * 60 * 1000;
+const SENDING_WINDOW_MS = 90 * 60 * 1000;
+// queued, running and sending all count as active; every query below binds (now - WINDOW_MS, now - RUNNING_WINDOW_MS, now - SENDING_WINDOW_MS) in this order.
+const ACTIVE_JOB_SQL = "((status = 'queued' AND created_at > ?) OR (status = 'running' AND claimed_at > ?) OR (status = 'sending' AND claimed_at > ?))";
+export const UNCERTAIN_TEXT = "⚠️ نتیجهٔ ارسال نامعلوم است؛ اگر ویدیو نیامد، چند دقیقه بعد دوباره بفرست.";
 const MAX_ACTIVE = 3;
 const DEFAULT_DAILY_CAP = 40;
 const KEEP_MS = 3 * 24 * 3600 * 1000;
@@ -99,7 +103,7 @@ export async function runDlOwnerCommand(env, cmd) {
   const count = async (sql, ...args) => Number((await env.DB.prepare(sql).bind(...args).first())?.c || 0);
   const today = await count("SELECT COUNT(*) AS c FROM dl_jobs WHERE created_at >= ?", Date.parse(day));
   const activeNow = Date.now();
-  const active = await count("SELECT COUNT(*) AS c FROM dl_jobs WHERE (status = 'queued' AND created_at > ?) OR (status = 'running' AND claimed_at > ?)", activeNow - WINDOW_MS, activeNow - RUNNING_WINDOW_MS);
+  const active = await count("SELECT COUNT(*) AS c FROM dl_jobs WHERE " + ACTIVE_JOB_SQL, activeNow - WINDOW_MS, activeNow - RUNNING_WINDOW_MS, activeNow - SENDING_WINDOW_MS);
   const cached = await count("SELECT COUNT(*) AS c FROM dl_cache");
   return [
     "📥 دانلودر گروه: " + (on ? "✅ روشن" : "⛔ خاموش"),
@@ -161,6 +165,20 @@ async function expireStale(env, now) {
   }
 }
 
+// A job stuck in "sending" (the runner died after posting started) becomes "uncertain": never re-sent automatically.
+// Called from /api/dl/next and from the Worker cron. Returns how many jobs were settled.
+export async function settleStuckSending(env, now = Date.now()) {
+  if (!env || !env.DB) return 0;
+  await ensureDlTables(env);
+  const rows = (await env.DB.prepare("UPDATE dl_jobs SET status = 'uncertain', done_at = ? WHERE status = 'sending' AND claimed_at < ? RETURNING chat_id, status_mid, reply_mid")
+    .bind(now, now - SENDING_WINDOW_MS).all()).results || [];
+  for (const row of rows.slice(0, 3)) {
+    if (row.status_mid) await rb(env, "editMessageText", { chat_id: row.chat_id, message_id: row.status_mid, text: UNCERTAIN_TEXT });
+    else if (row.reply_mid) await rb(env, "sendMessage", { chat_id: row.chat_id, text: UNCERTAIN_TEXT, reply_to_message_id: row.reply_mid });
+  }
+  return rows.length;
+}
+
 async function processRequest(env, ev, req, isOwner, opts = {}) {
   await ensureDlTables(env);
   const reply = (text) => (opts.statusMid
@@ -201,9 +219,9 @@ async function processRequest(env, ev, req, isOwner, opts = {}) {
     if (sent.ok) { if (opts.statusMid) await rb(env, "deleteMessage", { chat_id: ev.chat, message_id: String(opts.statusMid) }); return; }
     await env.DB.prepare("DELETE FROM dl_cache WHERE key = ?").bind(jobKey).run(); // stale file_id: fall through to a fresh download
   }
-  const dup = await env.DB.prepare("SELECT id FROM dl_jobs WHERE key = ? AND ((status = 'queued' AND created_at > ?) OR (status = 'running' AND claimed_at > ?))").bind(jobKey, now - WINDOW_MS, now - RUNNING_WINDOW_MS).first();
+  const dup = await env.DB.prepare("SELECT id FROM dl_jobs WHERE key = ? AND " + ACTIVE_JOB_SQL).bind(jobKey, now - WINDOW_MS, now - RUNNING_WINDOW_MS, now - SENDING_WINDOW_MS).first();
   if (dup) { await refund(); await throttled("dldup|" + jobKey + "|" + minute, "⏳ این لینک همین حالا در حال آماده‌سازی است؛ چند دقیقهٔ دیگر دوباره بفرست."); return; }
-  const active = Number((await env.DB.prepare("SELECT COUNT(*) AS c FROM dl_jobs WHERE (status = 'queued' AND created_at > ?) OR (status = 'running' AND claimed_at > ?)").bind(now - WINDOW_MS, now - RUNNING_WINDOW_MS).first())?.c || 0);
+  const active = Number((await env.DB.prepare("SELECT COUNT(*) AS c FROM dl_jobs WHERE " + ACTIVE_JOB_SQL).bind(now - WINDOW_MS, now - RUNNING_WINDOW_MS, now - SENDING_WINDOW_MS).first())?.c || 0);
   if (active >= MAX_ACTIVE) { await refund(); await throttled("dlbusy|" + ev.chat + "|" + minute, "⏳ الان چند دانلود در جریان است؛ چند دقیقهٔ دیگر دوباره امتحان کن."); return; }
   const dayStart = Date.parse(new Date(now).toISOString().slice(0, 10) + "T00:00:00.000Z");
   const today = Number((await env.DB.prepare("SELECT COUNT(*) AS c FROM dl_jobs WHERE created_at >= ?").bind(dayStart).first())?.c || 0);

@@ -1,7 +1,7 @@
 // Worker API used by the Python downloader (GitHub Actions media-download.yml). Bearer AGENT_API_TOKEN.
 // /api/dl/next  -> claims one queued job (queued -> running)
 // /api/dl/mark  -> sending | done | failed | uncertain (the Worker edits/deletes the group status message)
-import { askLowerQuality, ensureDlTables } from "./dl_intake.js";
+import { askLowerQuality, ensureDlTables, settleStuckSending, UNCERTAIN_TEXT } from "./dl_intake.js";
 
 const RUBIKA_API = "https://botapi.rubika.ir/v3";
 const WINDOW_MS = 30 * 60 * 1000;
@@ -23,7 +23,6 @@ const FAIL_TEXT = {
   no_audio: "❌ این ویدیو بدون صدا دانلود شد و ارسال نشد؛ کمی بعد دوباره امتحان کن.",
 };
 const FAIL_DEFAULT = "❌ دانلود انجام نشد؛ کمی بعد دوباره امتحان کن.";
-const UNCERTAIN_TEXT = "⚠️ نتیجهٔ ارسال نامعلوم است؛ اگر ویدیو نیامد، چند دقیقه بعد دوباره بفرست.";
 
 function safeEqual(a, b) {
   const x = te.encode(String(a ?? ""));
@@ -59,9 +58,7 @@ export async function handleDlApi(request, env) {
   const now = Date.now();
   if (url.pathname === "/api/dl/next") {
     // A job stuck in "sending" (the runner died after posting started) becomes "uncertain": never re-sent automatically.
-    const stuck = (await env.DB.prepare("UPDATE dl_jobs SET status = 'uncertain', done_at = ? WHERE status = 'sending' AND claimed_at < ? RETURNING chat_id, status_mid, reply_mid")
-      .bind(now, now - WINDOW_MS).all()).results || [];
-    for (const row of stuck.slice(0, 3)) await editStatus(env, row, UNCERTAIN_TEXT);
+    await settleStuckSending(env, now);
     const row = await env.DB.prepare("UPDATE dl_jobs SET status = 'running', claimed_at = ?, tries = tries + 1 WHERE id = (SELECT id FROM dl_jobs WHERE status = 'queued' AND created_at > ? ORDER BY id LIMIT 1) AND status = 'queued' RETURNING id, key, platform, canonical, needs_resolve, chat_id, reply_mid")
       .bind(now, now - WINDOW_MS).first();
     if (!row) return json({ ok: true, item: null });

@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { handleDlApi } from "../src/dl_api.js";
 import { runDlLinkCleanupDispatch } from "../src/dl_cron.js";
 import { cleanupCaches, CACHE_KEEP_MS, CACHE_BATCH, LEGACY_YT_CUTOFF_MS } from "../src/cache_cleanup.js";
-import { handleDlGroup, LOWER_QUALITY_CANCEL_TEXT, PENDING_EXPIRED_TEXT, lowerQualityQuestionText, resetDlTablesFlagForTests } from "../src/dl_intake.js";
+import { handleDlGroup, LOWER_QUALITY_CANCEL_TEXT, PENDING_EXPIRED_TEXT, lowerQualityQuestionText, resetDlTablesFlagForTests, runDlOwnerCommand, settleStuckSending } from "../src/dl_intake.js";
 import { handleSongGroup, resetSongTablesForTests, ensureSongTables } from "../src/song_intake.js";
 
 const TOKEN = "t".repeat(40);
@@ -178,7 +178,7 @@ async function makeTooLargeYoutubeQuestion(env, quality = 720) {
 }
 // A job stuck in "sending" becomes uncertain on the next claim (never re-sent).
 {
-  const env = await fresh(); addJob(env, { status: "sending", claimed: Date.now() - 31 * 60000 });
+  const env = await fresh(); addJob(env, { status: "sending", claimed: Date.now() - 91 * 60000 });
   await call(env, "/api/dl/next", {});
   assert.equal(job(env, 1).status, "uncertain"); assert.equal(rubika("editMessageText").length, 1);
 }
@@ -218,7 +218,7 @@ async function makeTooLargeYoutubeQuestion(env, quality = 720) {
   assert.equal(rubika("editMessageText").length, 0);
 }
 {
-  const env = await fresh(); addJob(env, { status_mid: null, reply_mid: "stuck-original", status: "sending", claimed: Date.now() - 31 * 60000 });
+  const env = await fresh(); addJob(env, { status_mid: null, reply_mid: "stuck-original", status: "sending", claimed: Date.now() - 91 * 60000 });
   await call(env, "/api/dl/next", {});
   assert.equal(rubika("sendMessage").length, 1);
   assert.equal(rubika("sendMessage")[0].body.reply_to_message_id, "stuck-original");
@@ -569,4 +569,43 @@ for (const [platform, key, canonical] of [
   await cleanupCaches(env, now + 61 * 60000);
   assert.equal(env.DB.db.prepare("SELECT COUNT(*) AS c FROM dl_cache").get().c, 0);
 }
+
+// A job in "sending" for 31 minutes is still working (a MEGA upload can take an hour): it is not touched.
+{
+  const env = await fresh(); addJob(env, { status: "sending", claimed: Date.now() - 31 * 60000 });
+  await call(env, "/api/dl/next", {});
+  assert.equal(job(env, 1).status, "sending"); assert.equal(rubika("editMessageText").length, 0);
+}
+// The Worker cron settles a stuck "sending" job even when no runner calls /api/dl/next.
+{
+  const env = await fresh(); addJob(env, { status: "sending", claimed: Date.now() - 91 * 60000 });
+  addJob(env, { key: "ig:FRESHSEND01", status: "sending", claimed: Date.now() - 5 * 60000 });
+  assert.equal(await settleStuckSending(env, Date.now()), 1);
+  assert.equal(job(env, 1).status, "uncertain"); assert.ok(job(env, 1).done_at);
+  assert.equal(job(env, 2).status, "sending");
+  assert.match(rubika("editMessageText").pop().body.text, /نامعلوم/);
+}
+// A job in "sending" counts as active: the same link is a duplicate, the 3-job limit includes it, and the owner status counts it.
+{
+  const env = await fresh();
+  env.DB.db.prepare("INSERT INTO panel_state(key,value) VALUES('dl_enabled','true')").run();
+  addJob(env, { key: "ig:ABCDE12345", chat_id: GROUP, status: "sending", claimed: Date.now() - 5 * 60000 });
+  const pending = []; const ctx = { waitUntil: (p) => pending.push(p) };
+  const dupEvent = { kind: "text", chat: GROUP, mid: nextTestId("dup"), sender: "u0D", text: "/ https://www.instagram.com/reel/ABCDE12345/" };
+  assert.equal(await handleDlGroup(env, ctx, dupEvent), true); await Promise.all(pending);
+  assert.equal(env.DB.db.prepare("SELECT COUNT(*) c FROM dl_jobs").get().c, 1);
+  assert.match(rubika("sendMessage").at(-1).body.text, /در حال آماده‌سازی است/);
+  assert.ok((await runDlOwnerCommand(env, { action: "status" })).includes("در جریان: ۱"));
+}
+{
+  const env = await fresh();
+  env.DB.db.prepare("INSERT INTO panel_state(key,value) VALUES('dl_enabled','true')").run();
+  for (const k of ["ig:SEND000001", "ig:SEND000002", "ig:SEND000003"]) addJob(env, { key: k, chat_id: GROUP, status: "sending", claimed: Date.now() - 5 * 60000 });
+  const pending = []; const ctx = { waitUntil: (p) => pending.push(p) };
+  const busyEvent = { kind: "text", chat: GROUP, mid: nextTestId("busy"), sender: "u0E", text: "/ https://www.instagram.com/reel/NEWLINK0001/" };
+  assert.equal(await handleDlGroup(env, ctx, busyEvent), true); await Promise.all(pending);
+  assert.equal(env.DB.db.prepare("SELECT COUNT(*) c FROM dl_jobs").get().c, 3);
+  assert.match(rubika("sendMessage").at(-1).body.text, /چند دانلود در جریان/);
+}
+
 console.log("dl_api: all checks passed");
