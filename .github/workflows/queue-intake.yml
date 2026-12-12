@@ -23,7 +23,7 @@ jobs:
       RUBIKA_OWNER_CHAT_ID: ${{ secrets.RUBIKA_OWNER_CHAT_ID }}
     steps:
       - name: Check out submitted metadata report
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: agent-brain-mega-v1
 
