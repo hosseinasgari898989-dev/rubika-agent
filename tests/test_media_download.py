@@ -123,6 +123,7 @@ class ProcessTest(unittest.TestCase):
                 mock.patch.object(md, "compress_video", return_value=None), \
                 mock.patch.object(md.dl_mega_link, "ensure_megacmd", return_value=True), \
                 mock.patch.object(md.dl_mega_link, "login", return_value=True), \
+                mock.patch.object(md.dl_mega_link, "ensure_folders", return_value=True), \
                 mock.patch.object(md.dl_mega_link, "make_link", return_value=("https://mega.nz/file/AbCd1234#" + "a" * 32, "/Rubika-Agent/tmp-links/dl7-12345678.mp4")), \
                 mock.patch.object(md.dl_mega_link, "logout") as logout:
             self.assertEqual(md.process(ENV, ITEM), "sent_link")
@@ -148,6 +149,7 @@ class ProcessTest(unittest.TestCase):
                 mock.patch.object(md, "compress_video", return_value=None), \
                 mock.patch.object(md.dl_mega_link, "ensure_megacmd", return_value=True), \
                 mock.patch.object(md.dl_mega_link, "login", return_value=True), \
+                mock.patch.object(md.dl_mega_link, "ensure_folders", return_value=True), \
                 mock.patch.object(md.dl_mega_link, "make_link", return_value=("https://mega.nz/file/AbCd1234#" + "a" * 32, "/Rubika-Agent/tmp-links/dl7-12345678.mp4")), \
                 mock.patch.object(md.dl_mega_link, "logout") as logout:
             self.assertEqual(md.process(ENV, ITEM), "sent_link")
@@ -215,6 +217,51 @@ class ProcessTest(unittest.TestCase):
             result = md.send_link(ENV, ITEM, "unused-video.mp4", mark)
         self.assertTrue(result.startswith("link_failed:"))
         self.assertEqual(marks[-1], {"status": "link_failed", "reason": "link_unavailable"})
+
+
+    def test_send_link_stops_when_the_temp_folder_cannot_be_prepared(self):
+        marks = []
+
+        def mark(payload):
+            marks.append(payload)
+            return {"ok": True, "updated": True}
+
+        with (
+            mock.patch.object(md.dl_mega_link, "ensure_megacmd", return_value=True),
+            mock.patch.object(md.dl_mega_link, "login", return_value=True),
+            mock.patch.object(md.dl_mega_link, "ensure_folders", return_value=False),
+            mock.patch.object(md.dl_mega_link, "make_link") as make_link,
+            mock.patch.object(md.dl_mega_link, "logout") as logout,
+        ):
+            result = md.send_link(ENV, ITEM, "unused-video.mp4", mark)
+        self.assertTrue(result.startswith("link_failed:"))
+        make_link.assert_not_called()
+        logout.assert_called_once()
+        self.assertEqual([m["status"] for m in marks], ["sending", "link_failed"])
+
+    def test_send_link_prepares_the_folder_after_login_and_before_upload(self):
+        order = []
+
+        def step(name):
+            def run(*args, **kwargs):
+                order.append(name)
+                return True
+            return run
+
+        def make_link(*args, **kwargs):
+            order.append("make_link")
+            return "https://mega.nz/file/AbCd1234#" + "a" * 32, "/Rubika-Agent/tmp-links/dl7-12345678.mp4"
+
+        with (
+            mock.patch.object(md.dl_mega_link, "ensure_megacmd", side_effect=step("ensure_megacmd")),
+            mock.patch.object(md.dl_mega_link, "login", side_effect=step("login")),
+            mock.patch.object(md.dl_mega_link, "ensure_folders", side_effect=step("ensure_folders")),
+            mock.patch.object(md.dl_mega_link, "make_link", side_effect=make_link),
+            mock.patch.object(md.dl_mega_link, "logout"),
+        ):
+            result = md.send_link(ENV, ITEM, "unused-video.mp4", lambda payload: {"ok": True, "updated": True})
+        self.assertEqual(result, "sent_link")
+        self.assertEqual(order, ["ensure_megacmd", "login", "ensure_folders", "make_link"])
 
     def test_video_attempt_ladder_then_link(self):
         def fake_download(url, workdir, env, quality=480):

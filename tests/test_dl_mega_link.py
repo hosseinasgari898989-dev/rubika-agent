@@ -68,9 +68,9 @@ class MegaLinkTests(unittest.TestCase):
     def test_login_requires_both_credentials(self):
         runner = mock.Mock(return_value=subprocess.CompletedProcess([], 0, "", ""))
         self.assertFalse(mega.login({}, runner=runner))
-        self.assertFalse(mega.login({"MEGA_EMAIL": "x"}, runner=runner))
+        self.assertFalse(mega.login({"MEGA_DL_EMAIL": "x"}, runner=runner))
         runner.assert_not_called()
-        env = {"MEGA_EMAIL": "user@example.test", "MEGA_PASSWORD": "secret"}
+        env = {"MEGA_DL_EMAIL": "user@example.test", "MEGA_DL_PASSWORD": "secret"}
         self.assertTrue(mega.login(env, runner=runner))
         self.assertEqual([c.args[0] for c in runner.call_args_list], [
             ["mega-login", "user@example.test", "secret"],
@@ -113,6 +113,53 @@ class MegaLinkTests(unittest.TestCase):
         ):
             with self.subTest(path=bad), self.assertRaises(ValueError):
                 mega.delete_if_present(bad, storage=storage)
+
+
+    def test_login_uses_only_the_download_account_never_the_vault_account(self):
+        runner = mock.Mock(return_value=subprocess.CompletedProcess([], 0, "", ""))
+        vault_only = {"MEGA_EMAIL": "vault@example.test", "MEGA_PASSWORD": "vault-secret"}
+        self.assertFalse(mega.login(vault_only, runner=runner))
+        runner.assert_not_called()
+        both = {**vault_only, "MEGA_DL_EMAIL": "dl@example.test", "MEGA_DL_PASSWORD": "dl-secret"}
+        self.assertTrue(mega.login(both, runner=runner))
+        self.assertEqual(runner.call_args_list[0].args[0], ["mega-login", "dl@example.test", "dl-secret"])
+
+    def test_download_workflows_pass_only_the_download_account_secrets(self):
+        root = Path(__file__).resolve().parents[1]
+        for name in ("media-download.yml", "dl-link-cleanup.yml"):
+            with self.subTest(workflow=name):
+                text = (root / ".github" / "workflows" / name).read_text(encoding="utf-8")
+                self.assertIn("MEGA_DL_EMAIL: ${{ secrets.MEGA_DL_EMAIL }}", text)
+                self.assertIn("MEGA_DL_PASSWORD: ${{ secrets.MEGA_DL_PASSWORD }}", text)
+                self.assertNotIn("secrets.MEGA_EMAIL", text)
+                self.assertNotIn("secrets.MEGA_PASSWORD", text)
+
+
+    def test_ensure_folders_creates_the_temp_directory_with_mkdir_p(self):
+        results = iter([1, 0, 0])
+        calls = []
+
+        def runner(args, **kwargs):
+            calls.append(args)
+            return subprocess.CompletedProcess(args, next(results), "", "")
+
+        self.assertTrue(mega.ensure_folders(runner=runner))
+        self.assertEqual(calls, [
+            ["mega-ls", "/Rubika-Agent/tmp-links"],
+            ["mega-mkdir", "-p", "/Rubika-Agent/tmp-links"],
+            ["mega-ls", "/Rubika-Agent/tmp-links"],
+        ])
+
+    def test_ensure_folders_skips_mkdir_when_the_directory_exists(self):
+        runner = mock.Mock(return_value=subprocess.CompletedProcess([], 0, "", ""))
+        self.assertTrue(mega.ensure_folders(runner=runner))
+        self.assertEqual([c.args[0] for c in runner.call_args_list], [["mega-ls", "/Rubika-Agent/tmp-links"]])
+
+    def test_ensure_folders_returns_false_when_the_directory_cannot_be_created(self):
+        failing = mock.Mock(return_value=subprocess.CompletedProcess([], 1, "", "failed"))
+        self.assertFalse(mega.ensure_folders(runner=failing))
+        broken = mock.Mock(side_effect=OSError("boom"))
+        self.assertFalse(mega.ensure_folders(runner=broken))
 
 
 if __name__ == "__main__":

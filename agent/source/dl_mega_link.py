@@ -38,8 +38,9 @@ def ensure_megacmd(runner=subprocess.run, which=shutil.which) -> bool:
 
 
 def login(env: dict, runner=subprocess.run) -> bool:
-    email = env.get("MEGA_EMAIL", "")
-    password = env.get("MEGA_PASSWORD", "")
+    # Temporary download links live on their OWN MEGA account (not the Vault account MEGA_EMAIL). No fallback to the Vault account.
+    email = env.get("MEGA_DL_EMAIL", "")
+    password = env.get("MEGA_DL_PASSWORD", "")
     if not email or not password:
         return False
     try:
@@ -57,6 +58,17 @@ def logout(runner=subprocess.run) -> None:
         except (OSError, subprocess.SubprocessError):
             pass
 
+
+def ensure_folders(runner=subprocess.run) -> bool:
+    """Creates /Rubika-Agent/tmp-links on the download account when it is missing (a brand new account has no folders). True when the folder exists afterwards."""
+    path = ROOT + "/" + TMP_DIR
+    try:
+        if runner(["mega-ls", path], capture_output=True, text=True, timeout=60, check=False).returncode == 0:
+            return True
+        runner(["mega-mkdir", "-p", path], capture_output=True, text=True, timeout=60, check=False)
+        return runner(["mega-ls", path], capture_output=True, text=True, timeout=60, check=False).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
 
 def make_link(local_path: str | Path, job_id: int, storage=None) -> tuple[str, str]:
     """Uploads the file under a unique name to /Rubika-Agent/tmp-links and returns (public_url, remote_path)."""

@@ -278,7 +278,7 @@ def send_link(env: dict, item: dict, video: str, mark, sending: bool = False, re
     if not sending and not mark({"status": "sending"}).get("updated"):
         return "job_no_longer_running"
     try:
-        if not (dl_mega_link.ensure_megacmd() and dl_mega_link.login(env)):
+        if not (dl_mega_link.ensure_megacmd() and dl_mega_link.login(env) and dl_mega_link.ensure_folders()):
             raise RuntimeError("mega_unavailable")
         url, remote = dl_mega_link.make_link(video, int(item["id"]))
         try:
