@@ -25,7 +25,7 @@ jobs:
       TARGET_REMOTE_PATH: /Rubika-Agent/staging/tiktok-7694421166508838165-square1080x1080.mp4
     steps:
       - name: Check out the experimental agent brain
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: agent-brain-mega-v1
           persist-credentials: false

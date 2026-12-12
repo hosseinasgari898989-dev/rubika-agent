@@ -42,7 +42,7 @@ jobs:
       RUBIKA_OWNER_CHAT_ID: ${{ secrets.RUBIKA_OWNER_CHAT_ID }}
     steps:
       - name: Check out the current main agent
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: main
           persist-credentials: false
@@ -287,7 +287,7 @@ jobs:
       RUBIKA_AGENT_MOB_X_NEWS_MAIN_CHANNEL_GATE: ${{ vars.RUBIKA_AGENT_MOB_X_NEWS_MAIN_CHANNEL_GATE || '' }}
     steps:
       - name: Check out current main agent
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: main
           persist-credentials: false

@@ -41,7 +41,7 @@ jobs:
       should_run: ${{ steps.decide.outputs.should_run }}
     steps:
       - name: Read the last successful collection state
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: main
           persist-credentials: false
@@ -73,7 +73,7 @@ jobs:
       AGENT_API_BASE_URL: https://rubika-agent.h98609294.workers.dev
     steps:
       - name: Check out the main discovery code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: main
           persist-credentials: false
