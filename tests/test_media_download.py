@@ -537,5 +537,95 @@ class DownloadTest(unittest.TestCase):
             self.assertNotIn("--cookies", cmd)
 
 
+    def test_merge_fragments_builds_final_mp4_from_one_video_and_one_audio_stream(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            open(d + "/video.f298.mp4", "wb").write(b"v")
+            open(d + "/video.f140.m4a", "wb").write(b"a")
+            kinds = {"video.f298.mp4": {"video"}, "video.f140.m4a": {"audio"}, "video.mp4": {"video", "audio"}}
+            captured = {}
+
+            def fake_run(command, **kwargs):
+                captured["command"] = command
+                open(command[-1], "wb").write(b"merged")
+                return mock.Mock(returncode=0)
+
+            with mock.patch.object(md.subprocess, "run", fake_run), \
+                    mock.patch.object(md, "probe_streams", side_effect=lambda path: kinds[path.rsplit("/", 1)[-1]]):
+                result = md.merge_fragments(d)
+            self.assertEqual(result, d + "/video.mp4")
+            command = captured["command"]
+            self.assertEqual(command[0], "ffmpeg")
+            self.assertEqual(command[command.index("-c") + 1], "copy")
+            inputs = [command[i + 1] for i, arg in enumerate(command) if arg == "-i"]
+            self.assertEqual(inputs, [d + "/video.f298.mp4", d + "/video.f140.m4a"])
+
+    def test_merge_fragments_skips_ambiguous_streams_and_never_runs_ffmpeg(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            open(d + "/video.f298.mp4", "wb").write(b"v")
+            open(d + "/video.f299.mp4", "wb").write(b"v")
+            with mock.patch.object(md.subprocess, "run") as run, \
+                    mock.patch.object(md, "probe_streams", return_value={"video"}):
+                self.assertIsNone(md.merge_fragments(d))
+                run.assert_not_called()
+
+    def test_merge_fragments_does_nothing_without_stream_files(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            with mock.patch.object(md.subprocess, "run") as run:
+                self.assertIsNone(md.merge_fragments(d))
+                run.assert_not_called()
+
+    def test_merge_fragments_rejects_a_merged_file_without_audio(self):
+        import os
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            open(d + "/video.f298.mp4", "wb").write(b"v")
+            open(d + "/video.f140.m4a", "wb").write(b"a")
+            kinds = {"video.f298.mp4": {"video"}, "video.f140.m4a": {"audio"}, "video.mp4": {"video"}}
+
+            def fake_run(command, **kwargs):
+                open(command[-1], "wb").write(b"merged")
+                return mock.Mock(returncode=0)
+
+            with mock.patch.object(md.subprocess, "run", fake_run), \
+                    mock.patch.object(md, "probe_streams", side_effect=lambda path: kinds[path.rsplit("/", 1)[-1]]):
+                self.assertIsNone(md.merge_fragments(d))
+            self.assertFalse(os.path.exists(d + "/video.mp4"))
+
+    def test_download_uses_the_merge_fallback_when_yt_dlp_leaves_only_stream_files(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            def fake_run(command, **kwargs):
+                open(d + "/video.f298.mp4", "wb").write(b"v")
+                open(d + "/video.f140.m4a", "wb").write(b"a")
+                open(d + "/id.txt", "wb").write(b"ABCDE12345\n")
+                return mock.Mock(stderr="", stdout="", returncode=0)
+
+            def fake_merge(workdir):
+                open(workdir + "/video.mp4", "wb").write(b"merged")
+                return workdir + "/video.mp4"
+
+            with mock.patch.object(md.subprocess, "run", fake_run), \
+                    mock.patch.object(md, "merge_fragments", side_effect=fake_merge) as merge, \
+                    mock.patch.object(md, "probe_streams", return_value={"video", "audio"}):
+                path, vid, err = md.download("https://www.youtube.com/watch?v=abcdefghijk", d, {})
+            merge.assert_called_once()
+            self.assertEqual((path, vid, err), (d + "/video.mp4", "ABCDE12345", ""))
+
+    def test_download_still_fails_when_the_merge_fallback_gives_nothing(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            def fake_run(command, **kwargs):
+                open(d + "/video.f298.mp4", "wb").write(b"v")
+                open(d + "/video.f140.m4a", "wb").write(b"a")
+                return mock.Mock(stderr="", stdout="", returncode=0)
+
+            with mock.patch.object(md.subprocess, "run", fake_run), \
+                    mock.patch.object(md, "merge_fragments", return_value=None):
+                path, vid, err = md.download("https://www.youtube.com/watch?v=abcdefghijk", d, {})
+            self.assertEqual((path, vid, err), (None, None, "download_failed"))
+
 if __name__ == "__main__":
     unittest.main()
