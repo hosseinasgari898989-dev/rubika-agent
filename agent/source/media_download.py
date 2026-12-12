@@ -130,6 +130,47 @@ def probe_streams(path: str) -> set[str] | None:
         return None
     return {line.strip().split(",")[0] for line in result.stdout.splitlines() if line.strip()}
 
+def merge_fragments(workdir: str) -> str | None:
+    """Fallback when yt-dlp left exactly one video-only and one audio-only stream file and no finished video.mp4: copy both streams into video.mp4 with ffmpeg and verify. A file without both streams is never accepted."""
+    parts = sorted(
+        path for path in glob.glob(os.path.join(workdir, "video.*"))
+        if FORMAT_PART_RE.fullmatch(os.path.basename(path)) and not path.endswith((".part", ".ytdl"))
+    )
+    if len(parts) != 2:
+        return None
+    kinds = {path: probe_streams(path) for path in parts}
+    video_parts = [path for path in parts if kinds[path] == {"video"}]
+    audio_parts = [path for path in parts if kinds[path] == {"audio"}]
+    if len(video_parts) != 1 or len(audio_parts) != 1:
+        print("dl_merge_skipped", " ".join(
+            "%s=%s" % (os.path.basename(path), ",".join(sorted(kinds[path])) if kinds[path] is not None else "unknown")
+            for path in parts
+        ), flush=True)
+        return None
+    out = os.path.join(workdir, "video.mp4")
+    command = ["ffmpeg", "-y", "-i", video_parts[0], "-i", audio_parts[0], "-map", "0:v:0", "-map", "1:a:0",
+               "-c", "copy", "-movflags", "+faststart", out]
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=900)
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        print("dl_merge_failed", type(exc).__name__, flush=True)
+        return None
+    if result.returncode != 0 or not os.path.isfile(out) or os.path.getsize(out) == 0:
+        print("dl_merge_failed exit=%s" % result.returncode, flush=True)
+        try:
+            os.remove(out)
+        except OSError:
+            pass
+        return None
+    if probe_streams(out) != {"video", "audio"}:
+        print("dl_merge_failed missing_stream", flush=True)
+        try:
+            os.remove(out)
+        except OSError:
+            pass
+        return None
+    print("dl_merge_fallback ok", flush=True)
+    return out
 
 def download(url: str, workdir: str, env: dict, quality: int = 480) -> tuple[str | None, str | None, str]:
     """Returns (video_path, video_id, error_code). error_code is '' on success."""
@@ -165,7 +206,11 @@ def download(url: str, workdir: str, env: dict, quality: int = 480) -> tuple[str
     if not video:
         tail = (result.stderr or "")[-400:].replace("\n", " | ")
         print("yt_dlp_failed exit=%s tail=%s" % (result.returncode, tail), flush=True)
-        return None, None, classify(result.stderr)
+        out_text = result.stdout if isinstance(result.stdout, str) else ""
+        print("yt_dlp_stdout tail=%s" % out_text[-400:].replace("\n", " | "), flush=True)
+        video = merge_fragments(workdir)
+        if not video:
+            return None, None, classify(result.stderr)
     if os.path.getsize(video) > link_bytes(env) or os.path.getsize(video) == 0:
         return None, None, "too_large"
     streams = probe_streams(video)
