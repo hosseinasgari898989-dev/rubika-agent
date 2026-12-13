@@ -1,0 +1,18 @@
+name: rubika-reach-check
+on:
+  pull_request:
+    paths:
+      - .github/workflows/rubika-reach-check.yml
+permissions: {}
+jobs:
+  reach:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: check hosts from a non-Iran IP
+        run: |
+          for h in botapi.rubika.ir messengerg2f1.rubika.ir; do
+            echo "== $h"
+            getent hosts "$h" || echo "dns_failed"
+            curl -sS -o /dev/null --max-time 20 -w "http=%{http_code} ip=%{remote_ip}\n" "https://$h/" || echo "request_failed"
+          done
