@@ -149,6 +149,106 @@ return card('جدول‌ها',`<div class="chips">${(t.items||[]).map(x=>`<butto
 +card('پرس‌وجو (فقط SELECT)',`<textarea id="d_q" rows="3" dir="ltr" spellcheck="false">SELECT * FROM items ORDER BY discovered_at DESC LIMIT 20</textarea><div class="row" style="margin-top:10px"><button class="btn" data-a="dRun">اجرا</button></div>`)+'<div id="d_r"></div>'};
 A.dT=el=>{document.getElementById('d_q').value='SELECT * FROM "'+el.dataset.tbl+'" LIMIT 20'};
 
+
+/* ---------- فعال‌سازی ربات و مسیر ارتباط ---------- */
+let BRIDGE_STATE = null;
+const bridgeStatus = async () => {
+  BRIDGE_STATE = await api('/api/bridge/status');
+  return BRIDGE_STATE;
+};
+const bridgePhoneStale = state => {
+  const seen = state && state.phone_last_seen ? Date.parse(state.phone_last_seen) : NaN;
+  return Boolean(state && state.bridge_on && (!Number.isFinite(seen) || Date.now() - seen > 5 * 60 * 1000));
+};
+V.bridgeBot = async () => {
+  const state = await bridgeStatus();
+  return card('فعال‌سازی ربات',
+    '<div class="s">نوع ربات فعال: <b>ربات اصلی (Bot API)</b>. حالت SelfBot هنوز فعال نیست و در نسخهٔ بعدی بررسی می‌شود.</div>' +
+    '<label for="bridge_bot_kind">نوع ربات</label>' +
+    '<select id="bridge_bot_kind">' +
+      '<option value="api" selected>ربات اصلی (Bot API)</option>' +
+      '<option value="self" disabled>SelfBot — به‌زودی</option>' +
+    '</select>' +
+    '<div class="chips" style="margin-top:12px"><span class="chip">وضعیت: <b>' + (state.bridge_on ? 'Bridge روشن' : 'مسیر مستقیم') + '</b></span>' +
+    '<span class="chip">نوع ذخیره‌شده: <b>' + E(state.bot_kind || 'api') + '</b></span></div>' +
+    '<div class="row" style="margin-top:12px"><button class="btn" data-a="bridgeBotSave">ذخیرهٔ Bot API</button></div>'
+  );
+};
+A.bridgeBotSave = async () => {
+  await api('/api/bridge/config', { method: 'POST', body: { bot_kind: 'api' } });
+  toast('ربات اصلی (Bot API) ذخیره شد', 'ok');
+  R.go('bridgeBot');
+};
+
+V.bridgeRoute = async () => {
+  const state = await bridgeStatus();
+  const stale = bridgePhoneStale(state);
+  const warning = stale
+    ? '<div class="card" style="border:1px solid var(--warn);margin-top:12px"><b>⚠ گوشی در دسترس نیست یا بیش از ۵ دقیقه خبری از آن نرسیده است.</b><div class="s">Termux و تونل گوشی را بررسی کن؛ تا وصل‌شدن گوشی ممکن است مسیر Bridge پاسخ ندهد.</div></div>'
+    : '';
+  return card('مسیر ارتباط',
+    '<div class="chips">' +
+      '<span class="chip">مسیر فعلی: <b>' + (state.bridge_on ? 'Bridge' : 'مستقیم') + '</b></span>' +
+      '<span class="chip">حالت ربات: <b>' + E(state.bot_kind || 'api') + '</b></span>' +
+    '</div>' +
+    '<label for="bridge_url">لینک تونل گوشی</label>' +
+    '<input id="bridge_url" dir="ltr" autocomplete="off" spellcheck="false" placeholder="https://نام-تونل.trycloudflare.com" value="' + E(state.bridge_url || '') + '">' +
+    '<div class="row" style="margin-top:12px">' +
+      '<button class="btn" data-a="bridgeSave">ذخیره</button>' +
+      '<button class="btn g" data-a="bridgeTest">آزمایش اتصال</button>' +
+    '</div>' +
+    '<div class="row" style="margin-top:8px">' +
+      '<button class="btn" data-a="bridgeOn">روشن کردن Bridge</button>' +
+      '<button class="btn r" data-a="bridgeDirect">خاموش Bridge و بازگشت به مستقیم</button>' +
+    '</div>' +
+    '<div class="s" style="margin-top:12px">آخرین مشاهدهٔ گوشی: <b>' + E(fmt(state.phone_last_seen)) + '</b><br>' +
+    'آخرین آزمایش موفق: ' + E(fmt(state.last_ok)) + '<br>' +
+    'آخرین خطای اتصال: ' + E(fmt(state.last_error)) + '</div>' +
+    warning
+  );
+};
+A.bridgeSave = async () => {
+  const url = val('bridge_url').trim();
+  if (!url) return toast('لینک تونل را وارد کن', 'bad');
+  await api('/api/bridge/config', { method: 'POST', body: { url, bot_kind: 'api' } });
+  toast('لینک Bridge ذخیره شد؛ برای تغییر مسیر، Bridge را روشن کن', 'ok');
+  R.go('bridgeRoute');
+};
+async function setBridgeRoute(on) {
+  const state = BRIDGE_STATE || await bridgeStatus();
+  const entered = val('bridge_url').trim();
+  const url = entered || state.bridge_url || '';
+  if (on && !url) return toast('اول لینک تونل را ذخیره کن', 'bad');
+  const body = { on: Boolean(on), bot_kind: 'api' };
+  if (url) body.url = url;
+  await api('/api/bridge/config', { method: 'POST', body });
+  toast(on ? 'Bridge روشن شد' : 'مسیر به مستقیم برگشت', 'ok');
+  R.go('bridgeRoute');
+}
+A.bridgeOn = () => setBridgeRoute(true);
+A.bridgeDirect = () => setBridgeRoute(false);
+A.bridgeTest = async () => {
+  const result = await api('/api/bridge/test', { method: 'POST', body: {} });
+  toast(result.ok ? 'اتصال گوشی موفق بود (' + N(result.ms) + ' ms)' : 'اتصال ناموفق بود؛ وضعیت و لینک را بررسی کن', result.ok ? 'ok' : 'bad');
+  R.go('bridgeRoute');
+};
+
+V.bridgeHelp = async () => card('راهنمای قطعی IP',
+  '<div class="s">این مسیر وقتی به کار می‌آید که روبیکا اتصال از IP خارجی را مسدود کند.</div>' +
+  '<ol style="padding-right:22px;margin-top:12px">' +
+    '<li>Termux را باز کن و از پوشهٔ پروژه فقط این فرمان را اجرا کن: <code>bash agent/relay/start_relay.sh</code>.</li>' +
+    '<li>صبر کن تا لینک بزرگ <code>https://…trycloudflare.com</code> چاپ شود.</li>' +
+    '<li>لینک را کپی کن، در صفحهٔ «مسیر ارتباط» بچسبان و «ذخیره» را بزن.</li>' +
+    '<li>بعد «آزمایش اتصال» را بزن؛ اگر موفق بود، «روشن کردن Bridge» را انتخاب کن.</li>' +
+  '</ol>' +
+  '<div class="card" style="margin-top:14px"><b>مصرف اینترنت</b><div class="s">فایل‌ها برای عبور از گوشی تقریباً دو برابر حجم خودشان داده مصرف می‌کنند (دریافت و ارسال مجدد). سقف پیش‌فرض عبور داده ۳۰۰ مگابایت در هر روز UTC است.</div></div>' +
+  '<div class="card" style="margin-top:10px"><b>بازگشت به اتصال مستقیم</b><div class="s">وقتی روبیکا دوباره اتصال از IP خارجی را پذیرفت، در صفحهٔ «مسیر ارتباط» فقط یک بار «خاموش Bridge و بازگشت به مستقیم» را بزن. از آن لحظه درخواست‌ها مستقیم به Bot API می‌روند.</div></div>'
+);
+
+if (!NAV.some(n => n[0] === 'bridgeBot')) NAV.push(['bridgeBot', 'فعال‌سازی ربات', '🤖']);
+if (!NAV.some(n => n[0] === 'bridgeRoute')) NAV.push(['bridgeRoute', 'مسیر ارتباط', '⇄']);
+if (!NAV.some(n => n[0] === 'bridgeHelp')) NAV.push(['bridgeHelp', 'راهنمای قطعی IP', '⌁']);
+
 /* ---------- ناوبری ---------- */
 if(!NAV.some(n=>n[0]==='inst'))NAV.splice(3,0,['inst','حالت فوری','➤']);
 if(!NAV.some(n=>n[0]==='report')){const i=NAV.findIndex(n=>n[0]==='jobs');NAV.splice(i>=0?i:NAV.length,0,['report','گزارش','▧'])}
