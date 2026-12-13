@@ -2,6 +2,7 @@ import { parseSongRequest } from "./song_links.js";
 import { ensureDlTables, sendVideoAlongsideSong, takePendingAnswer, savePending, sendQuestion, videoPossible } from "./dl_intake.js";
 import { parseQualityAnswer, parseYesNo } from "./dl_links.js";
 import { expirePendingQuestions } from "./dl_cron.js";
+import { rubikaRoute } from "./rubika_base.js";
 
 const DEFAULT_GROUP = "g0HOrsP0541eac40b98b1ac48a542eac";
 const MAX_FILE = 50 * 1024 * 1024;
@@ -32,9 +33,11 @@ export function ctEq(a, b) {
 
 export async function rb(env, method, payload) {
   try {
-    const res = await fetch("https://botapi.rubika.ir/v3/" + env.RUBIKA_TOKEN + "/" + method, {
+    const route = await rubikaRoute(env);
+    const headers = { "content-type": "application/json", ...(route.secret ? { "x-relay-secret": route.secret } : {}) };
+    const res = await fetch(route.base + "/" + env.RUBIKA_TOKEN + "/" + method, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers,
       body: JSON.stringify(payload),
       signal: AbortSignal.timeout(10000),
     });

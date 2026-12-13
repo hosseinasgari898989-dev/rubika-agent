@@ -7,8 +7,8 @@ import { buildMobXNoCaptionCaption, maxMobXCaptionChars, normalizeMobXCaption } 
 import { normalizeMobXLink } from "./mob_x_link.js";
 import { findMobXDuplicate, normalizeMobXExternalId } from "./mob_x_identity.js";
 import { isBotOff, setBotPower } from "./bot_power.js";
+import { rubikaRoute } from "./rubika_base.js";
 
-const RUBIKA_API = "https://botapi.rubika.ir/v3";
 const HOOK_TYPES = ["ReceiveUpdate", "ReceiveInlineMessage", "ReceiveQuery"];
 const MAX_BODY = 64 * 1024;
 const PRIVATE_TYPES = new Set(["private", "privatechat", "user", "userchat", "personal"]);
@@ -358,8 +358,10 @@ async function rubika(env, method, payload, { skipFreshnessCheck = false } = {})
   let res;
   const requestStartedAt = performance.now();
   try {
-    res = await fetch(RUBIKA_API + "/" + env.RUBIKA_TOKEN + "/" + method, {
-      method: "POST", headers: { "content-type": "application/json" },
+    const route = await rubikaRoute(env);
+    const headers = { "content-type": "application/json", ...(route.secret ? { "x-relay-secret": route.secret } : {}) };
+    res = await fetch(route.base + "/" + env.RUBIKA_TOKEN + "/" + method, {
+      method: "POST", headers,
       body: JSON.stringify(payload), signal: AbortSignal.timeout(12_000),
     });
   } catch (error) {

@@ -1,13 +1,15 @@
+import { rubikaRoute } from "./rubika_base.js";
 // Owner-PV id cards: name, username, internal number and the long user id (tap-to-copy via Mono).
 // No emoji on purpose: metadata offsets stay unambiguous. Ids are shown ONLY in the owner PV.
-const RUBIKA_API = "https://botapi.rubika.ir/v3";
 const MAX_TEXT = 3000;
 const MAX_ROWS = 100;
 
 async function rb(env, method, payload) {
   try {
-    const res = await fetch(RUBIKA_API + "/" + env.RUBIKA_TOKEN + "/" + method, {
-      method: "POST", headers: { "content-type": "application/json" },
+    const route = await rubikaRoute(env);
+    const headers = { "content-type": "application/json", ...(route.secret ? { "x-relay-secret": route.secret } : {}) };
+    const res = await fetch(route.base + "/" + env.RUBIKA_TOKEN + "/" + method, {
+      method: "POST", headers,
       body: JSON.stringify(payload), signal: AbortSignal.timeout(10000),
     });
     const data = await res.json().catch(() => null);
