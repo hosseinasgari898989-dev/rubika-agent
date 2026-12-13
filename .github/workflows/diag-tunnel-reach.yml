@@ -1,0 +1,24 @@
+name: diag-tunnel-reach
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+permissions:
+  contents: read
+jobs:
+  tunnel-reach:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      URL: https://wrestling-discussions-specialized-oak.trycloudflare.com
+    steps:
+      - name: Probe tunnel
+        shell: bash
+        run: |
+          for i in 1 2 3; do
+            : > /tmp/body.txt
+            curl -sS -m 20 -o /tmp/body.txt -w "try $i http=%{http_code} time=%{time_total}\n" "$URL" || echo "try $i curl_failed exit=$?"
+            head -c 200 /tmp/body.txt
+            printf '\n'
+            sleep 5
+          done
+          getent hosts "${URL#https://}" || echo dns_failed
