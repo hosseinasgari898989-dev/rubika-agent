@@ -1,7 +1,7 @@
 {
   "candidate_pool_count": 77,
   "candidate_pool_size": 77,
-  "completed_at": "2026-12-13T15:33:36+00:00",
+  "completed_at": "2026-12-13T16:03:30+00:00",
   "discovered_candidate_count": 96,
   "duplicate_count": 0,
   "duplicate_within_report_count": 0,
@@ -32,7 +32,7 @@
     "smyxae": 6
   },
   "filter_rejected_count": 19,
-  "inserted_count": 3,
+  "inserted_count": 0,
   "invalid_count": 0,
   "mode": "metadata_only_no_download_no_publish",
   "queue_counts": {
@@ -45,24 +45,12 @@
     "uncertain": 0,
     "usage_day": "2026-12-13"
   },
-  "queue_status": "enqueued",
-  "received_count": 3,
-  "report_generated_at": "2026-12-13T15:33:23.331088+00:00",
+  "queue_status": "no_new_candidates",
+  "received_count": 0,
+  "report_generated_at": "2026-12-13T16:03:20.412851+00:00",
   "schema_version": 1,
-  "selected_external_ids": [
-    "7718805504771788046",
-    "7718805052588051733",
-    "7718808422900124936"
-  ],
-  "selected_source_distribution": {
-    "fluxx841": 1,
-    "poppytv_ae": 1,
-    "saylex.aep": 1
-  },
-  "selected_urls": [
-    "https://www.tiktok.com/@saylex.aep/video/7718805504771788046",
-    "https://www.tiktok.com/@poppytv_ae/video/7718805052588051733",
-    "https://www.tiktok.com/@fluxx841/video/7718808422900124936"
-  ],
-  "skipped_existing_count": 74
+  "selected_external_ids": [],
+  "selected_source_distribution": {},
+  "selected_urls": [],
+  "skipped_existing_count": 77
 }
