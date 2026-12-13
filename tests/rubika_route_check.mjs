@@ -1,17 +1,17 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { isBridgeUrl, rubikaRoute, resetRubikaRouteForTests } from "../src/rubika_base.js";
 import { rb as dlRb } from "../src/dl_intake.js";
 
-const good = ["https://a.trycloudflare.com", "https://abc-123.trycloudflare.com/", "https://-a.trycloudflare.com"];
-const bad = [
-  "http://a.trycloudflare.com",
-  "https://trycloudflare.com",
-  "https://a.trycloudflare.com.evil.com",
-  "https://a.trycloudflare.com/path",
-  "https://a.trycloudflare.com/?q=1",
-  "https://a.b.trycloudflare.com",
-  "https://a_.trycloudflare.com",
-];
+const fixture = JSON.parse(fs.readFileSync(new URL("./fixtures/bridge_urls.json", import.meta.url), "utf8"));
+const good = fixture.good;
+const bad = fixture.bad;
+
+if (process.argv.includes("--parity-json")) {
+  console.log(JSON.stringify([...good, ...bad].map((value) => isBridgeUrl(value))));
+  process.exit(0);
+}
+
 for (const value of good) assert.equal(isBridgeUrl(value), true, value);
 for (const value of bad) assert.equal(isBridgeUrl(value), false, value);
 

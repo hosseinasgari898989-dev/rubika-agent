@@ -1,0 +1,25 @@
+{
+  "good": [
+    "https://a.trycloudflare.com",
+    "https://abc-123.trycloudflare.com/",
+    "https://-a.trycloudflare.com",
+    "https://a-.trycloudflare.com",
+    "https://a--b.trycloudflare.com",
+    "https://0123456789.trycloudflare.com",
+    "https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.trycloudflare.com"
+  ],
+  "bad": [
+    "",
+    "http://a.trycloudflare.com",
+    "https://trycloudflare.com",
+    "https://a.trycloudflare.com.evil.com",
+    "https://a.trycloudflare.com/path",
+    "https://a.trycloudflare.com/?q=1",
+    "https://a.b.trycloudflare.com",
+    "https://a_.trycloudflare.com",
+    "https://A.trycloudflare.com",
+    " https://a.trycloudflare.com",
+    "https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.trycloudflare.com",
+    "https://a.trycloudflare.com//"
+  ]
+}
