@@ -77,8 +77,10 @@ const screensExtSource = fs.readFileSync(path.join(root, "src/panel_screens_ext.
   .replace('from "./panel_screens.js";', 'from "' + screensModuleUrl + '";')
   .replace('from "./panel_retry_screens.js";', 'from "' + retryScreensModuleUrl + '";');
 const screensExtModuleUrl = dataModuleUrl(screensExtSource);
+const rubikaBaseModuleUrl = dataModuleUrl(fs.readFileSync(path.join(root, "src/rubika_base.js"), "utf8"));
 const botPowerModuleUrl = dataModuleUrl(fs.readFileSync(path.join(root, "src/bot_power.js"), "utf8"));
 const panelSource = fs.readFileSync(path.join(root, "src/owner_panel.js"), "utf8")
+  .replace('from "./rubika_base.js";', 'from "' + rubikaBaseModuleUrl + '";')
   .replace('from "./panel_screens.js";', 'from "' + screensModuleUrl + '";')
   .replace('from "./panel_screens_ext.js";', 'from "' + screensExtModuleUrl + '";')
   .replace('from "./panel_settings.js";', 'from "' + settingsModuleUrl + '";')
@@ -87,6 +89,9 @@ const panelSource = fs.readFileSync(path.join(root, "src/owner_panel.js"), "utf8
   .replace('from "./mob_x_identity.js";', 'from "' + mobXIdentityModuleUrl + '";')
   .replace('from "./bot_power.js";', 'from "' + botPowerModuleUrl + '";');
 const panelModuleUrl = dataModuleUrl(panelSource);
+const bridgeApiSource = fs.readFileSync(path.join(root, "src/bridge_api.js"), "utf8")
+  .replace('from "./rubika_base.js";', 'from "' + rubikaBaseModuleUrl + '";');
+const bridgeApiModuleUrl = dataModuleUrl(bridgeApiSource);
 const importedPanel = await import(panelModuleUrl);
 const botPower = await import(botPowerModuleUrl);
 const screens = await import(screensModuleUrl);
@@ -100,12 +105,14 @@ const consoleApiSource = fs.readFileSync(path.join(root, "src/console_api.js"), 
   .replace('from "./mob_x_identity.js";', 'from "' + mobXIdentityModuleUrl + '";');
 const consoleApiModuleUrl = dataModuleUrl(consoleApiSource);
 const originalSource = fs.readFileSync(path.join(root, "src/index.js"), "utf8");
-const workerImport = 'import { dispatchMobXWorkflow, handleOwnerPanel } from "./owner_panel.js";';
+const workerImport = 'import { dispatchMobXWorkflow, handleOwnerPanel, processBridgeUpdate } from "./owner_panel.js";';
+const bridgeApiImport = 'import { handleBridgeApi, handleBridgeIn } from "./bridge_api.js";';
 const cronImport = 'import { getLastWorkflowCronResult, runWorkflowCron } from "./workflow_cron.js";';
 const consoleApiImport = 'import { handleConsoleApi, corsPreflight, withCors } from "./console_api.js";';
 const consoleOwnerReviewImport = 'import { handleTikTokOwnerReviewApi } from "./console_tiktok.js";';
 const publishingControlImport = 'import { getPublishingControl, publishingControlReasonFa, startPublishingControlChallenge, confirmPublishingControl } from "./publishing_control.js";';
 assert.ok(originalSource.includes(workerImport), "Worker must import owner panel handler and shared dispatcher");
+assert.ok(originalSource.includes(bridgeApiImport), "Worker must import the bridge API handler");
 assert.ok(originalSource.includes(cronImport), "Worker must import cron dispatcher");
 assert.ok(originalSource.includes(consoleApiImport), "Worker must import console API handler");
 assert.ok(originalSource.includes(consoleOwnerReviewImport), "Worker must import shared TikTok owner review API");
@@ -113,7 +120,8 @@ assert.ok(originalSource.includes(publishingControlImport), "Worker must import 
 const cronSourceForWorker = fs.readFileSync(path.join(root, "src/workflow_cron.js"), "utf8");
 const cronModuleUrlForWorker = dataModuleUrl(cronSourceForWorker);
 const source = originalSource
-  .replace(workerImport, `const { dispatchMobXWorkflow, handleOwnerPanel } = await import("${panelModuleUrl}");`)
+  .replace(workerImport, `const { dispatchMobXWorkflow, handleOwnerPanel, processBridgeUpdate } = await import("${panelModuleUrl}");`)
+  .replace(bridgeApiImport, `const { handleBridgeApi, handleBridgeIn } = await import("${bridgeApiModuleUrl}");`)
   .replace(cronImport, `const { getLastWorkflowCronResult, runWorkflowCron } = await import("${cronModuleUrlForWorker}");`)
   .replace(consoleApiImport, `const { handleConsoleApi, corsPreflight, withCors } = await import("${consoleApiModuleUrl}");`)
   .replace(consoleOwnerReviewImport, `const { handleTikTokOwnerReviewApi } = await import("${consoleTikTokModuleUrl}");`)
@@ -6954,4 +6962,96 @@ console.log("Worker tests passed: live panel tracking, stage-two D1 screens, saf
     assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM owner_digest_events WHERE source = 'workflow-streak:termux'").get().n, 3);
     sqlite.close();
   }
+  // Bridge control plane is owner-gated, reports no secret, and routes phone updates through the webhook event path.
+  {
+    const { sqlite, state } = createRealD1();
+    state.PHONE_RELAY_SECRET = "phone-relay-secret-value-with-32-chars";
+    const unauthorizedConfig = await read(await worker.fetch(request("/api/bridge/config", {
+      method: "POST", token: TOKEN, body: { on: true, url: "https://phone-123.trycloudflare.com" },
+    }), state));
+    assert.equal(unauthorizedConfig.status, 403);
+
+    const unavailableSelf = await read(await worker.fetch(request("/api/bridge/config", {
+      method: "POST", token: OWNER_TOKEN,
+      body: { on: true, url: "https://phone-123.trycloudflare.com", bot_kind: "self" },
+    }), state));
+    assert.equal(unavailableSelf.status, 400);
+    assert.equal(unavailableSelf.body.error, "bot_kind_unavailable");
+
+    const invalidUrl = await read(await worker.fetch(request("/api/bridge/config", {
+      method: "POST", token: OWNER_TOKEN,
+      body: { on: true, url: "https://phone-123.trycloudflare.com.evil.test", bot_kind: "api" },
+    }), state));
+    assert.equal(invalidUrl.status, 400);
+
+    const saved = await read(await worker.fetch(request("/api/bridge/config", {
+      method: "POST", token: OWNER_TOKEN,
+      body: { on: true, url: "https://phone-123.trycloudflare.com/", bot_kind: "api" },
+    }), state));
+    assert.equal(saved.status, 200);
+    assert.equal(saved.body.bridge_on, true);
+    assert.equal(saved.body.bot_kind, "api");
+    assert.equal(sqlite.prepare("SELECT value FROM panel_state WHERE key='bot_kind'").get().value, "api");
+    assert.ok(sqlite.prepare("SELECT 1 FROM brain_events WHERE code='bridge_config'").get());
+
+    const visibleStatus = await read(await worker.fetch(request("/api/bridge/status"), state));
+    assert.equal(visibleStatus.status, 200);
+    assert.equal(visibleStatus.body.bridge_on, true);
+    assert.equal(visibleStatus.body.bridge_url, "https://phone-123.trycloudflare.com/");
+    assert.equal(visibleStatus.body.bot_kind, "api");
+    assert.equal(JSON.stringify(visibleStatus.body).includes(state.PHONE_RELAY_SECRET), false);
+
+    const oldFetch = globalThis.fetch;
+    const healthCalls = [];
+    globalThis.fetch = async (url, init) => {
+      healthCalls.push({ url: String(url), headers: new Headers(init.headers), signal: init.signal });
+      return new Response("ok", { status: 200 });
+    };
+    try {
+      const tested = await read(await worker.fetch(request("/api/bridge/test", {
+        method: "POST", token: OWNER_TOKEN, body: {},
+      }), state));
+      assert.equal(tested.status, 200);
+      assert.equal(tested.body.ok, true);
+      assert.equal(tested.body.status, 200);
+      assert.equal(healthCalls.length, 1);
+      assert.equal(healthCalls[0].url, "https://phone-123.trycloudflare.com/health");
+      assert.equal(healthCalls[0].headers.get("x-relay-secret"), state.PHONE_RELAY_SECRET);
+    } finally {
+      globalThis.fetch = oldFetch;
+    }
+
+    const noSecret = await read(await worker.fetch(request("/bridge/in", {
+      method: "POST", body: { update_id: "bridge-1" },
+    }), state, { waitUntil() {} }));
+    assert.equal(noSecret.status, 401);
+
+    const pending = [];
+    const ctx = { waitUntil(promise) { pending.push(promise); } };
+    const forwarded = async id => read(await worker.fetch(request("/bridge/in", {
+      method: "POST",
+      body: { update_id: id },
+      headers: { "x-relay-secret": state.PHONE_RELAY_SECRET },
+    }), state, ctx));
+    const firstForward = await forwarded("bridge-1");
+    assert.equal(firstForward.status, 200);
+    assert.equal(firstForward.body.ok, true);
+    await Promise.all(pending);
+    const firstSeen = sqlite.prepare("SELECT value FROM panel_state WHERE key='phone_last_seen'").get().value;
+    assert.ok(firstSeen);
+    pending.length = 0;
+    await forwarded("bridge-2");
+    await Promise.all(pending);
+    assert.equal(sqlite.prepare("SELECT value FROM panel_state WHERE key='phone_last_seen'").get().value, firstSeen,
+      "phone_last_seen writes are throttled to stay within the daily D1 budget");
+
+    const direct = await read(await worker.fetch(request("/api/bridge/config", {
+      method: "POST", token: OWNER_TOKEN, body: { on: false },
+    }), state));
+    assert.equal(direct.status, 200);
+    assert.equal(direct.body.bridge_on, false);
+    assert.equal(sqlite.prepare("SELECT value FROM panel_state WHERE key='bridge_on'").get().value, "false");
+    sqlite.close();
+  }
+
 }

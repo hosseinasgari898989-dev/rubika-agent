@@ -1,8 +1,9 @@
 import { handleConsoleApi, corsPreflight, withCors } from "./console_api.js";
 import { handleTikTokOwnerReviewApi } from "./console_tiktok.js";
 import { getPublishingControl, publishingControlReasonFa, startPublishingControlChallenge, confirmPublishingControl } from "./publishing_control.js";
-import { dispatchMobXWorkflow, handleOwnerPanel } from "./owner_panel.js";
+import { dispatchMobXWorkflow, handleOwnerPanel, processBridgeUpdate } from "./owner_panel.js";
 import { getLastWorkflowCronResult, runWorkflowCron } from "./workflow_cron.js";
+import { handleBridgeApi, handleBridgeIn } from "./bridge_api.js";
 const SERVICE = "rubika-agent";
 const PUBLISHING_ENABLED = false;
 const MAX_BODY_BYTES = 32 * 1024;
@@ -1904,6 +1905,12 @@ async function route(request, env, ctx) {
       return handleOwnerPanel(request, env, ctx, (r) => worker.fetch(r, env, ctx));
     }
     const path = url.pathname;
+    if (path === "/bridge/in") {
+      return handleBridgeIn(request, env, ctx, (update) =>
+        processBridgeUpdate(env, (r) => worker.fetch(r, env, ctx), url.origin, update)
+      );
+    }
+    if (path.startsWith("/api/bridge/")) return handleBridgeApi(request, env);
 
     if (path === "/" || path === "/health" || path === "/api/health") {
       if (request.method !== "GET") return json({ ok: false, error: "method_not_allowed" }, 405);

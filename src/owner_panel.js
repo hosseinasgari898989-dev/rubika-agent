@@ -1709,6 +1709,11 @@ async function recordGroupProbe(env, ev) {
     }));
   } catch { /* diagnostics only */ }
 }
+export async function processBridgeUpdate(env, selfFetch, origin, body) {
+  const ev = normalize(body);
+  return processEvent(env, selfFetch, origin, ev);
+}
+
 async function processEvent(env, selfFetch, origin, ev) {
   if (!ev) return;
   const timing = {
@@ -2050,7 +2055,6 @@ export async function handleOwnerPanel(request, env, ctx, selfFetch) {
   if (Number(request.headers.get("content-length") || 0) > MAX_BODY) return json({ ok: false, error: "too_large" }, 413);
   let body = null;
   try { body = await request.json(); } catch { return json({ ok: true }); }
-  const ev = normalize(body);
-  ctx.waitUntil(processEvent(env, selfFetch, url.origin, ev).catch(() => {}));
+  ctx.waitUntil(processBridgeUpdate(env, selfFetch, url.origin, body).catch(() => {}));
   return json({ ok: true });
 }
