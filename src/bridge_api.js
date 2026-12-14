@@ -97,6 +97,19 @@ export async function handleBridgeApi(request, env) {
     return json(statusBody(state, env));
   }
 
+  if (path === "/api/bridge/heartbeat") {
+    if (request.method !== "POST") return json({ ok: false, error: "method_not_allowed" }, 405);
+    const expected = typeof env.PHONE_RELAY_SECRET === "string" ? env.PHONE_RELAY_SECRET : "";
+    if (expected.length < 32 || !secureEqual(request.headers.get("x-relay-secret") || "", expected)) {
+      return json({ ok: false, error: "unauthorized" }, 401);
+    }
+    let state;
+    try { state = await readState(env); }
+    catch { return json({ ok: false, error: "bridge_state_unavailable" }, 503); }
+    await touchPhoneSeen(env);
+    return json({ ok: true, bridge_on: state.get("bridge_on") === "true" });
+  }
+
   if (path === "/api/bridge/config") {
     if (request.method !== "POST") return json({ ok: false, error: "method_not_allowed" }, 405);
     if (!ownerMatches(request, env)) return json({ ok: false, error: "owner_required" }, 403);
