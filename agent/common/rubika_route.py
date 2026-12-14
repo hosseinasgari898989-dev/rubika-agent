@@ -120,7 +120,7 @@ def file_request(url: str) -> tuple[str, dict[str, str]]:
     return proxy, {"x-relay-secret": route["secret"], "x-target-url": url}
 
 
-def reset_route_cache_for_tests() -> None
+def reset_route_cache_for_tests() -> None:
     global _route_cache_key, _route_cache_expires_at, _route_cache_value
     _route_cache_key = None
     _route_cache_expires_at = 0.0
