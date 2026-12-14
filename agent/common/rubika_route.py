@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import re
@@ -17,7 +16,7 @@ CACHE_SECONDS = 30
 MAX_STATUS_BYTES = 64 * 1024
 BRIDGE_URL_PATTERN = r"https://[a-z0-9-]{1,63}\.trycloudflare\.com/?"
 
-_route_cache_key: tuple[str, bytes, bytes] | None = None
+_route_cache_key: tuple[str, str, str] | None = None
 _route_cache_expires_at = 0.0
 _route_cache_value: dict[str, Any] | None = None
 
@@ -39,10 +38,6 @@ def _worker_base_url(value: str) -> str:
     return base
 
 
-def _digest(value: str) -> bytes:
-    return hashlib.sha256(value.encode("utf-8")).digest()
-
-
 def get_route() -> dict[str, Any]:
     """Read the authenticated Worker bridge status; every failure falls back to direct."""
     global _route_cache_key, _route_cache_expires_at, _route_cache_value
@@ -50,7 +45,7 @@ def get_route() -> dict[str, Any]:
     worker_setting = os.getenv("AGENT_API_BASE_URL", DEFAULT_WORKER_URL)
     api_token = os.getenv("AGENT_API_TOKEN", "").strip()
     relay_secret = os.getenv("PHONE_RELAY_SECRET", "")
-    cache_key = (worker_setting.strip().rstrip("/"), _digest(api_token), _digest(relay_secret))
+    cache_key = (worker_setting.strip().rstrip("/"), api_token, relay_secret)
     now = time.monotonic()
 
     if (

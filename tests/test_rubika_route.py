@@ -120,6 +120,26 @@ class RubikaRouteTests(unittest.TestCase):
         self.assertEqual(third, first)
         self.assertEqual(open_url.call_count, 2)
 
+    def test_cache_is_rebuilt_when_api_token_or_relay_secret_changes(self):
+        with patch.object(
+            route.urllib.request, "urlopen",
+            side_effect=lambda *args, **kwargs: self._response(),
+        ) as open_url:
+            first = route.get_route()
+            os.environ["AGENT_API_TOKEN"] = API_TOKEN + "-rotated"
+            second = route.get_route()
+            os.environ["PHONE_RELAY_SECRET"] = RELAY_SECRET + "-rotated"
+            third = route.get_route()
+
+        self.assertEqual(open_url.call_count, 3)
+        self.assertEqual(first["secret"], RELAY_SECRET)
+        self.assertEqual(second["secret"], RELAY_SECRET)
+        self.assertEqual(third["secret"], RELAY_SECRET + "-rotated")
+        self.assertEqual(
+            open_url.call_args_list[1].args[0].get_header("Authorization"),
+            "Bearer " + API_TOKEN + "-rotated",
+        )
+
     @unittest.skipUnless(shutil.which("node"), "node is not available")
     def test_javascript_and_python_regex_parity_uses_one_shared_address_list(self):
         fixture = json.loads(FIXTURE.read_text(encoding="utf-8"))
