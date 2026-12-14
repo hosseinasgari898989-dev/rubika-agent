@@ -2041,10 +2041,11 @@ export async function handleOwnerPanel(request, env, ctx, selfFetch) {
     catch (e) { return json({ ok: false, error: (e && e.code) || "error" }, 502); }
   }
   const m = /^\/panel\/hook\/([a-f0-9]{40})\/(ReceiveUpdate|ReceiveInlineMessage|ReceiveQuery)$/.exec(url.pathname);
-  if (!m || request.method !== "POST") return json({ ok: false, error: "not_found" }, 404);
+  if (!m || !["POST", "GET", "HEAD"].includes(request.method)) return json({ ok: false, error: "not_found" }, 404);
   let expected;
   try { expected = await hookSecret(env); } catch { return json({ ok: false, error: "not_found" }, 404); }
   if (!safeEqual(m[1], expected)) return json({ ok: false, error: "not_found" }, 404);
+  if (request.method !== "POST") return json({ ok: true });
   if (Number(request.headers.get("content-length") || 0) > MAX_BODY) return json({ ok: false, error: "too_large" }, 413);
   let body = null;
   try { body = await request.json(); } catch { return json({ ok: true }); }
