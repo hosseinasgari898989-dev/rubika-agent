@@ -536,7 +536,7 @@ const bridgeStatus = async () => {
 };
 const bridgePhoneStale = state => {
   const seen = state && state.phone_last_seen ? Date.parse(state.phone_last_seen) : NaN;
-  return Boolean(state && state.bridge_on && (!Number.isFinite(seen) || Date.now() - seen > 5 * 60 * 1000));
+  return Boolean(state && state.bridge_on && (!Number.isFinite(seen) || Date.now() - seen > 10 * 60 * 1000));
 };
 V.bridgeBot = async () => {
   const state = await bridgeStatus();
@@ -562,7 +562,7 @@ V.bridgeRoute = async () => {
   const state = await bridgeStatus();
   const stale = bridgePhoneStale(state);
   const warning = stale
-    ? '<div class="card" style="border:1px solid var(--warn);margin-top:12px"><b>⚠ گوشی در دسترس نیست یا بیش از ۵ دقیقه خبری از آن نرسیده است.</b><div class="s">Termux و تونل گوشی را بررسی کن؛ تا وصل‌شدن گوشی ممکن است مسیر Bridge پاسخ ندهد.</div></div>'
+    ? '<div class="card" style="border:1px solid var(--warn);margin-top:12px"><b>⚠ گوشی در دسترس نیست یا بیش از ۱۰ دقیقه خبری از آن نرسیده است.</b><div class="s">Termux و تونل گوشی را بررسی کن؛ تا وصل‌شدن گوشی ممکن است مسیر Bridge پاسخ ندهد.</div></div>'
     : '';
   const secretWarning = state.bridge_on && state.relay_secret_set === false
     ? '<div class="card" style="border:1px solid var(--warn);margin-top:12px"><b>⚠ سکرت PHONE_RELAY_SECRET در Worker تنظیم نشده یا کوتاه‌تر از ۳۲ کاراکتر است؛ درخواست‌ها هنوز مستقیم می‌روند.</b></div>'
