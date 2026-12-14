@@ -7057,7 +7057,13 @@ console.log("Worker tests passed: live panel tracking, stage-two D1 screens, saf
     assert.equal(visibleStatus.body.bridge_on, true);
     assert.equal(visibleStatus.body.bridge_url, "https://phone-123.trycloudflare.com/");
     assert.equal(visibleStatus.body.bot_kind, "api");
+    assert.equal(visibleStatus.body.relay_secret_set, true);
     assert.equal(JSON.stringify(visibleStatus.body).includes(state.PHONE_RELAY_SECRET), false);
+    const originalPhoneRelaySecret = state.PHONE_RELAY_SECRET;
+    state.PHONE_RELAY_SECRET = "short";
+    const shortSecretStatus = await read(await worker.fetch(request("/api/bridge/status"), state));
+    assert.equal(shortSecretStatus.body.relay_secret_set, false);
+    state.PHONE_RELAY_SECRET = originalPhoneRelaySecret;
 
     const oldFetch = globalThis.fetch;
     const healthCalls = [];
