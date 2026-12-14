@@ -2720,6 +2720,22 @@ async function postPanelUpdateWithWorker(workerInstance, state, update, secret) 
 async function postPanelUpdate(state, update, secret) {
   return postPanelUpdateWithWorker(worker, state, update, secret);
 }
+async function requestPanelHookWithWorker(workerInstance, state, method, secret, update = null) {
+  const pending = [];
+  let waitUntilCalls = 0;
+  const ctx = { waitUntil(promise) { waitUntilCalls += 1; pending.push(promise); } };
+  const init = { method };
+  if (method === "POST") {
+    init.headers = { "content-type": "application/json" };
+    init.body = JSON.stringify(update ?? {});
+  }
+  const response = await workerInstance.fetch(new Request(
+    "https://worker.test/panel/hook/" + secret + "/ReceiveUpdate",
+    init
+  ), state, ctx);
+  await Promise.all(pending);
+  return { response, waitUntilCalls };
+}
 
 
 // Phase-two regression: improve the final #184 counts and cap each slow route at 15 D1 statements.
@@ -3358,6 +3374,47 @@ async function withDispatchFetch(responder, fn) {
   const incorrect = (expected[0] === "0" ? "1" : "0") + expected.slice(1);
   const response = await postPanelUpdate(state, { update: { type: "NewMessage" } }, incorrect);
   assert.equal(response.status, 404);
+}
+
+
+
+{
+  await withMockRubikaFetch(async calls => {
+    for (const method of ["GET", "HEAD"]) {
+      const state = panelEnv();
+      const secret = await panel.hookSecret(state);
+      const { response, waitUntilCalls } = await requestPanelHookWithWorker(worker, state, method, secret);
+      assert.equal(response.status, 200, method + " with a valid hook hash must be accepted");
+      if (method === "GET") assert.deepEqual(await response.json(), { ok: true });
+      assert.equal(waitUntilCalls, 0, method + " must not schedule processEvent");
+      assert.equal(state.DB.d1QueryCount, 0, method + " must not access D1");
+      assert.equal(state.DB.lastChanges, 0, method + " must not write to D1");
+      assert.equal(calls.length, 0, method + " must not call Rubika");
+    }
+  });
+}
+
+{
+  for (const method of ["GET", "HEAD", "POST"]) {
+    const state = panelEnv();
+    const expected = await panel.hookSecret(state);
+    const incorrect = (expected[0] === "0" ? "1" : "0") + expected.slice(1);
+    const { response } = await requestPanelHookWithWorker(
+      worker, state, method, incorrect, { update: { type: "NewMessage" } }
+    );
+    assert.equal(response.status, 404, method + " with a wrong hash must stay hidden");
+    if (method !== "HEAD") assert.deepEqual(await response.json(), { ok: false, error: "not_found" });
+  }
+}
+
+{
+  for (const method of ["PUT", "DELETE"]) {
+    const state = panelEnv();
+    const secret = await panel.hookSecret(state);
+    const { response } = await requestPanelHookWithWorker(worker, state, method, secret);
+    assert.equal(response.status, 404, method + " must remain unsupported");
+    assert.deepEqual(await response.json(), { ok: false, error: "not_found" });
+  }
 }
 
 // A wrong claim code never registers an owner.
