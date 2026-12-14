@@ -537,7 +537,7 @@ def main() -> int:
                         if page.locator('#view #bridge_bot_kind option[value="self"]:disabled').count() != 1:
                             failures.append("bridgeBot: SelfBot must be visible but disabled")
                     if page_id == "bridgeRoute":
-                        if "بیش از ۵ دقیقه" not in text:
+                        if "بیش از ۱۰ دقیقه" not in text:
                             failures.append("bridgeRoute: stale-phone warning is missing when bridge is on and phone_last_seen is old")
                         if "PHONE_RELAY_SECRET" not in text:
                             failures.append("bridgeRoute: missing-secret warning is missing when bridge is on and relay_secret_set is false")
