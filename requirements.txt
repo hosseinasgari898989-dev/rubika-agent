@@ -1,5 +1,5 @@
 rubka==8.1.7
-Pillow>=10,<13
+Pillow>=13.0.0,<14
 requests>=2.31,<3
 fastapi>=0.115,<1
 uvicorn[standard]>=0.30,<1
