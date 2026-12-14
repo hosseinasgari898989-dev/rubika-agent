@@ -6,6 +6,7 @@ import sys
 import tempfile
 import time
 
+from agent.common import rubika_route
 from agent.source import song_finder
 from agent.source.art_publish import _api, _rubika, _upload, publishing_allowed
 
@@ -71,7 +72,8 @@ def song_key(result):
 def _fetch_file(url, dest, limit=MAX_FILE):
     import requests
 
-    with requests.get(url, stream=True, timeout=(10, 60)) as r:
+    target, extra = rubika_route.file_request(url)
+    with requests.get(target, stream=True, timeout=(10, 60), **({"headers": extra} if extra else {})) as r:
         r.raise_for_status()
         if not str(r.url).startswith("https://"):
             raise ValueError("insecure_redirect")
