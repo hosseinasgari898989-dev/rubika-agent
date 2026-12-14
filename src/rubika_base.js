@@ -8,16 +8,7 @@ export function isBridgeUrl(u) {
   return /^https:\/\/[a-z0-9-]{1,63}\.trycloudflare\.com\/?$/.test(String(u || ""));
 }
 
-export async function rubikaRoute(env) {
-  const db = env?.DB;
-  const secretValue = env?.PHONE_RELAY_SECRET;
-  const now = Date.now();
-  const cached = getCache();
-
-  if (cached && cached.db === db && cached.secretValue === secretValue && now < cached.expiresAt) {
-    return cached.value;
-  }
-
+async function loadRoute(db, secretValue) {
   let value = { base: DEFAULT_BASE, secret: "", bridge: false };
   if (db) {
     try {
@@ -42,9 +33,22 @@ export async function rubikaRoute(env) {
       value = { base: DEFAULT_BASE, secret: "", bridge: false };
     }
   }
-
-  setCache({ db, secretValue, expiresAt: now + CACHE_MS, value });
   return value;
+}
+
+export async function rubikaRoute(env) {
+  const db = env?.DB;
+  const secretValue = env?.PHONE_RELAY_SECRET;
+  const now = Date.now();
+  const cached = getCache();
+
+  if (cached && cached.db === db && cached.secretValue === secretValue && now < cached.expiresAt) {
+    return cached.promise;
+  }
+
+  const promise = loadRoute(db, secretValue);
+  setCache({ db, secretValue, expiresAt: now + CACHE_MS, promise });
+  return promise;
 }
 
 export function resetRubikaRouteForTests() {

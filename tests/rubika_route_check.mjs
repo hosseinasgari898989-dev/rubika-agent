@@ -85,4 +85,35 @@ try {
   globalThis.fetch = oldFetch;
   resetRubikaRouteForTests();
 }
+// Concurrent callers must share ONE query (D1 budget).
+{
+  resetRubikaRouteForTests();
+  let queryCount = 0;
+  const countingEnv = {
+    PHONE_RELAY_SECRET: "s".repeat(32),
+    DB: {
+      prepare() {
+        queryCount += 1;
+        return {
+          bind() {
+            return {
+              async all() {
+                await new Promise((resolve) => setTimeout(resolve, 5));
+                return { results: [{ k: "bridge_on", v: "true" }, { k: "bridge_url", v: "https://a.trycloudflare.com" }] };
+              },
+            };
+          },
+        };
+      },
+    },
+  };
+  const [first, second, third] = await Promise.all([
+    rubikaRoute(countingEnv), rubikaRoute(countingEnv), rubikaRoute(countingEnv),
+  ]);
+  assert.equal(queryCount, 1, "concurrent rubikaRoute calls must run one D1 query");
+  assert.equal(first.bridge, true);
+  assert.deepEqual(second, first);
+  assert.deepEqual(third, first);
+  resetRubikaRouteForTests();
+}
 console.log("rubika_route: all checks passed");
