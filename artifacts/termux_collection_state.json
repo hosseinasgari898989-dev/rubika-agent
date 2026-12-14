@@ -1,11 +1,11 @@
 {
-  "candidate_pool_count": 76,
-  "candidate_pool_size": 76,
-  "completed_at": "2026-12-14T08:59:39+00:00",
+  "candidate_pool_count": 77,
+  "candidate_pool_size": 77,
+  "completed_at": "2026-12-14T09:03:38+00:00",
   "discovered_candidate_count": 96,
   "duplicate_count": 0,
   "duplicate_within_report_count": 0,
-  "filter_eligible_count": 76,
+  "filter_eligible_count": 77,
   "filter_input_by_source": {
     "bendus.editz": 8,
     "fluxx841": 8,
@@ -21,37 +21,37 @@
     "smyxae": 8
   },
   "filter_rejected_by_reason": {
-    "required_keyword_missing": 20
+    "required_keyword_missing": 19
   },
   "filter_rejected_by_source": {
     "bendus.editz": 1,
-    "fluxx841": 2,
+    "fluxx841": 1,
     "pr0to7": 3,
     "rickkzn_": 2,
     "saylex.aep": 1,
     "sexter.aep": 5,
     "smyxae": 6
   },
-  "filter_rejected_count": 20,
+  "filter_rejected_count": 19,
   "inserted_count": 0,
   "invalid_count": 0,
   "mode": "metadata_only_no_download_no_publish",
   "queue_counts": {
     "failed": 18,
     "processing": 0,
-    "queued": 3,
+    "queued": 2,
     "sent": 193,
     "sent_today": 0,
     "skipped": 50,
-    "uncertain": 5,
+    "uncertain": 6,
     "usage_day": "2026-12-14"
   },
   "queue_status": "no_new_candidates",
   "received_count": 0,
-  "report_generated_at": "2026-12-14T08:59:32.010913+00:00",
+  "report_generated_at": "2026-12-14T09:03:31.251184+00:00",
   "schema_version": 1,
   "selected_external_ids": [],
   "selected_source_distribution": {},
   "selected_urls": [],
-  "skipped_existing_count": 76
+  "skipped_existing_count": 77
 }
