@@ -60,6 +60,7 @@ MOB_NO_CAPTION = "**ماب انترتینمنت در پیج خود پستی من
 BRIDGE_CONFIG_BODIES: list[dict] = []
 BRIDGE_STATE: dict = {
     "bridge_on": True,
+    "relay_secret_set": False,
     "bridge_url": "https://phone-123.trycloudflare.com",
     "phone_last_seen": "2020-01-01T00:00:00.000Z",
     "bot_kind": "api",
@@ -364,7 +365,7 @@ def main() -> int:
     TIKTOK_DELETE_BODIES = []
     TIKTOK_REVIEW_BODIES = []
     BRIDGE_CONFIG_BODIES.clear()
-    BRIDGE_STATE.update({"bridge_on": True, "bridge_url": "https://phone-123.trycloudflare.com", "phone_last_seen": "2020-01-01T00:00:00.000Z", "bot_kind": "api", "last_ok": NOW, "last_error": None})
+    BRIDGE_STATE.update({"bridge_on": True, "relay_secret_set": False, "bridge_url": "https://phone-123.trycloudflare.com", "phone_last_seen": "2020-01-01T00:00:00.000Z", "bot_kind": "api", "last_ok": NOW, "last_error": None})
     MOB_REVIEW_JOBS = {
         "fixture-mob-ready": {
             "type": "mob_x_link", "status": "ready_for_review", "progress": 100,
@@ -538,6 +539,8 @@ def main() -> int:
                     if page_id == "bridgeRoute":
                         if "بیش از ۵ دقیقه" not in text:
                             failures.append("bridgeRoute: stale-phone warning is missing when bridge is on and phone_last_seen is old")
+                        if "PHONE_RELAY_SECRET" not in text:
+                            failures.append("bridgeRoute: missing-secret warning is missing when bridge is on and relay_secret_set is false")
                         if page.locator('#view #bridge_url').count() != 1:
                             failures.append("bridgeRoute: tunnel URL input is missing")
                     if page_id == "bridgeHelp":
