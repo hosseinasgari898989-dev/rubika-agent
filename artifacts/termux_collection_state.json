@@ -1,7 +1,7 @@
 {
   "candidate_pool_count": 77,
   "candidate_pool_size": 77,
-  "completed_at": "2026-12-14T09:34:23+00:00",
+  "completed_at": "2026-12-14T10:03:34+00:00",
   "discovered_candidate_count": 96,
   "duplicate_count": 0,
   "duplicate_within_report_count": 0,
@@ -39,16 +39,16 @@
   "queue_counts": {
     "failed": 18,
     "processing": 0,
-    "queued": 1,
+    "queued": 0,
     "sent": 193,
     "sent_today": 0,
     "skipped": 50,
-    "uncertain": 7,
+    "uncertain": 8,
     "usage_day": "2026-12-14"
   },
   "queue_status": "no_new_candidates",
   "received_count": 0,
-  "report_generated_at": "2026-12-14T09:34:13.044036+00:00",
+  "report_generated_at": "2026-12-14T10:03:26.316952+00:00",
   "schema_version": 1,
   "selected_external_ids": [],
   "selected_source_distribution": {},
