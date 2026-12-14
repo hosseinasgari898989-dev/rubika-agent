@@ -7,7 +7,7 @@ Status: OK = complete, PART = partial, NONE = no real API (UI must be disabled +
 | Dashboard (status, queue summary, AI quota) | /api/status, /api/brain/* (index.js) | yes | OK | - |
 | فعال‌سازی ربات | GET /api/bridge/status؛ POST /api/bridge/config | yes | OK | Bot API selectable; SelfBot visible but disabled as «به‌زودی» |
 | مسیر ارتباط | GET /api/bridge/status؛ POST /api/bridge/config و /api/bridge/test | yes | OK | direct by default; Bridge requires phone relay; stale phone warning after 5 minutes |
-| راهنمای قطعی IP | متن ثابت کنسول | yes | OK | daily relay cap 300 MB; traffic is about 2x file size |
+| راهنمای قطعی IP | متن ثابت کنسول | yes | OK | traffic is about 2x file size (relay not yet built) |
 | Items list/filter/edit | GET /items, PATCH /items/:id | yes | OK | approved is never set from console |
 | Queue list + requeue/skip/delete | d1/query + POST /queue/:id/action | yes | OK | retry_now = 501 (not shown) |
 | History (runs/events/brain/delivery/audit) | 5 GET endpoints | yes | OK | - |
