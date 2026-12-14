@@ -125,3 +125,35 @@ def reset_route_cache_for_tests() -> None:
     _route_cache_key = None
     _route_cache_expires_at = 0.0
     _route_cache_value = None
+
+
+def bridge_request(url: str) -> tuple[str, dict[str, str]]:
+    """Rewrite any Rubika URL (Bot API or file host) for the current route."""
+    if url.startswith(DEFAULT_RUBIKA_BASE + "/"):
+        route = get_route()
+        if not route["bridge"]:
+            return url, {}
+        return route["base"] + url[len(DEFAULT_RUBIKA_BASE):], {"x-relay-secret": route["secret"]}
+    return file_request(url)
+
+
+def install_requests_bridge() -> None:
+    """Make requests-based libraries (rubka hardcodes its URLs) follow the bridge route."""
+    try:
+        import requests
+    except ImportError:
+        return
+    session = getattr(requests, "Session", None)
+    if session is None or getattr(session, "_rubika_bridge", False) is True:
+        return
+    original = session.request
+
+    def request(self, method, url, *args, **kwargs):
+        target, extra = bridge_request(str(url))
+        if extra:
+            kwargs["headers"] = {**(kwargs.get("headers") or {}), **extra}
+            url = target
+        return original(self, method, url, *args, **kwargs)
+    
+    session.request = request
+    session._rubika_bridge = True
