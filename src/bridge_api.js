@@ -51,9 +51,10 @@ async function touchPhoneSeen(env, now = Date.now()) {
   }
 }
 
-function statusBody(state) {
+function statusBody(state, env) {
   return {
     ok: true,
+    relay_secret_set: typeof env.PHONE_RELAY_SECRET === "string" && env.PHONE_RELAY_SECRET.length >= 32,
     bridge_on: state.get("bridge_on") === "true",
     bridge_url: state.get("bridge_url") || "",
     phone_last_seen: state.get("phone_last_seen") || null,
@@ -93,7 +94,7 @@ export async function handleBridgeApi(request, env) {
     } catch {
       return json({ ok: false, error: "bridge_state_unavailable" }, 503);
     }
-    return json(statusBody(state));
+    return json(statusBody(state, env));
   }
 
   if (path === "/api/bridge/config") {
