@@ -13,6 +13,7 @@ from pathlib import Path
 
 import requests
 
+from agent.common import rubika_route
 from agent.storage.mega import MegaStorageError
 
 API = "https://botapi.rubika.ir/v3"
@@ -47,8 +48,9 @@ class RubikaVaultProvider:
 
     def _call(self, method, payload):
         try:
-            resp = self.session.post(f"{API}/{self.token}/{method}", json=payload, timeout=self.timeout,
-                                     headers={"User-Agent": "rubika-agent-brain/1.0"})
+            url, extra = rubika_route.api_request(self.token, method)
+            resp = self.session.post(url, json=payload, timeout=self.timeout,
+                                     headers={"User-Agent": "rubika-agent-brain/1.0", **extra})
             data = resp.json()
         except (requests.RequestException, ValueError) as exc:
             raise MegaStorageError(f"{self.name}_{method}_network_error") from exc
@@ -84,8 +86,9 @@ class RubikaVaultProvider:
         mime = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
         try:
             with path.open("rb") as fh:
-                resp = self.session.post(upload_url, files={"file": (path.name, fh, mime)}, timeout=self.timeout,
-                                         headers={"User-Agent": "rubika-agent-brain/1.0"})
+                target_url, extra = rubika_route.file_request(upload_url)
+                resp = self.session.post(target_url, files={"file": (path.name, fh, mime)}, timeout=self.timeout,
+                                         headers={"User-Agent": "rubika-agent-brain/1.0", **extra})
             file_id = str(((resp.json() or {}).get("data") or {}).get("file_id") or "")
         except (requests.RequestException, ValueError) as exc:
             raise MegaStorageError(f"{self.name}_upload_network_error") from exc
@@ -106,7 +109,8 @@ class RubikaVaultProvider:
         dest.mkdir(parents=True, exist_ok=True)
         target = dest / filename
         try:
-            resp = self.session.get(url, stream=True, timeout=self.timeout, headers={"User-Agent": "rubika-agent-brain/1.0"})
+            source_url, extra = rubika_route.file_request(url)
+            resp = self.session.get(source_url, stream=True, timeout=self.timeout, headers={"User-Agent": "rubika-agent-brain/1.0", **extra})
             if resp.status_code >= 400:
                 raise MegaStorageError(f"{self.name}_download_http_{resp.status_code}")
             with target.open("wb") as fh:

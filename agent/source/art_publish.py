@@ -13,6 +13,8 @@ import urllib.request
 import uuid
 from datetime import datetime, timezone
 
+from agent.common import rubika_route
+
 RUBIKA_API = "https://botapi.rubika.ir/v3"
 USERNAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]{2,31}$")
 CHANNEL_LINE = "CHANEL» @poppy_play_time_HV"
@@ -54,7 +56,8 @@ def _json_call(url: str, payload: dict, headers: dict | None = None, timeout: in
 
 
 def _rubika(token: str, method: str, payload: dict) -> dict:
-    data = _json_call(RUBIKA_API + "/" + token + "/" + method, payload)
+    url, extra = rubika_route.api_request(token, method)
+    data = _json_call(url, payload, extra, timeout=90) if extra else _json_call(url, payload)
     if data.get("status") != "OK":
         raise RuntimeError("rubika_" + method + "_" + str(data.get("status_det") or data.get("status"))[:40])
     return data.get("data") or {}
@@ -63,7 +66,8 @@ def _rubika(token: str, method: str, payload: dict) -> dict:
 def _download(url: str) -> bytes:
     if not url.startswith("https://"):
         raise RuntimeError("download_url_not_https")
-    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "rubika-agent-brain/1.0"}), timeout=60) as response:
+    target, extra = rubika_route.file_request(url)
+    with urllib.request.urlopen(urllib.request.Request(target, headers={"User-Agent": "rubika-agent-brain/1.0", **extra}), timeout=600 if extra else 60) as response:
         body = response.read(MAX_IMAGE_BYTES + 1)
     if not body or len(body) > MAX_IMAGE_BYTES:
         raise RuntimeError("image_size_invalid")
@@ -98,9 +102,10 @@ def _upload(upload_url: str, body: bytes, filename: str) -> str:
     head = ("--" + boundary + '\r\nContent-Disposition: form-data; name="file"; filename="' + filename
             + '"\r\nContent-Type: ' + mime + "\r\n\r\n").encode("utf-8")
     data = head + body + ("\r\n--" + boundary + "--\r\n").encode("utf-8")
-    request = urllib.request.Request(upload_url, data=data, method="POST",
-                                     headers={"Content-Type": "multipart/form-data; boundary=" + boundary, "User-Agent": "rubika-agent-brain/1.0"})
-    with urllib.request.urlopen(request, timeout=120) as response:
+    target, extra = rubika_route.file_request(upload_url)
+    request = urllib.request.Request(target, data=data, method="POST",
+                                     headers={"Content-Type": "multipart/form-data; boundary=" + boundary, "User-Agent": "rubika-agent-brain/1.0", **extra})
+    with urllib.request.urlopen(request, timeout=600 if extra else 120) as response:
         result = json.loads(response.read(1024 * 1024).decode("utf-8"))
     file_id = (result.get("data") or {}).get("file_id")
     if not isinstance(file_id, str) or not file_id:

@@ -101,7 +101,26 @@ def get_route() -> dict[str, Any]:
     return dict(route)
 
 
-def reset_route_cache_for_tests() -> None:
+FILE_HOST_PATTERN = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.rubika\.ir"
+
+
+def api_request(token: str, method: str) -> tuple[str, dict[str, str]]:
+    """URL and extra headers for one Bot API call (direct, or through the phone bridge)."""
+    route = get_route()
+    headers = {"x-relay-secret": route["secret"]} if route["bridge"] else {}
+    return route["base"] + "/" + token + "/" + method, headers
+
+
+def file_request(url: str) -> tuple[str, dict[str, str]]:
+    """URL and extra headers for one Rubika file upload or download. Only *.rubika.ir goes through the bridge."""
+    route = get_route()
+    if not route["bridge"] or not re.fullmatch(FILE_HOST_PATTERN, urlparse(url).netloc):
+        return url, {}
+    proxy = route["base"][: -len("/v3")] + "/proxy"
+    return proxy, {"x-relay-secret": route["secret"], "x-target-url": url}
+
+
+def reset_route_cache_for_tests() -> None
     global _route_cache_key, _route_cache_expires_at, _route_cache_value
     _route_cache_key = None
     _route_cache_expires_at = 0.0
