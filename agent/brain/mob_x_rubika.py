@@ -17,6 +17,8 @@ def _bot(token: str, bot_factory: Any | None = None):
         raise RuntimeError("rubika_token_missing")
     if bot_factory is None:
         from rubka import Bot
+        from agent.common.rubika_route import install_requests_bridge
+        install_requests_bridge()
         bot_factory = Bot
     return bot_factory(token=str(token).strip(), timeout=30, show_progress=True)
 
