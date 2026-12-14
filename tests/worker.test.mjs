@@ -7115,6 +7115,15 @@ console.log("Worker tests passed: live panel tracking, stage-two D1 screens, saf
     assert.equal(direct.status, 200);
     assert.equal(direct.body.bridge_on, false);
     assert.equal(sqlite.prepare("SELECT value FROM panel_state WHERE key='bridge_on'").get().value, "false");
+    const hbNoSecret = await read(await worker.fetch(request("/api/bridge/heartbeat", { method: "POST", body: {} }), state));
+    assert.equal(hbNoSecret.status, 401);
+    const hbOk = await read(await worker.fetch(request("/api/bridge/heartbeat", {
+      method: "POST", body: {}, headers: { "x-relay-secret": state.PHONE_RELAY_SECRET },
+    }), state));
+    assert.equal(hbOk.status, 200);
+    assert.equal(hbOk.body.ok, true);
+    assert.equal(hbOk.body.bridge_on, false);
+    assert.equal(JSON.stringify(hbOk.body).includes(state.PHONE_RELAY_SECRET), false);
     sqlite.close();
   }
 
