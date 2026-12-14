@@ -205,6 +205,8 @@ def _rubika_message_id(raw: Any) -> str | None:
 def _make_rubika_bot(token: str) -> Any:
     # The supplied rubka-main.zip exports Bot as an alias of synchronous Robot.
     from rubka import Bot
+    from agent.common.rubika_route import install_requests_bridge
+    install_requests_bridge()
     return Bot(token=token, timeout=25, show_progress=False)
 
 
