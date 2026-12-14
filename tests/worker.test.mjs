@@ -2763,9 +2763,10 @@ async function requestPanelHookWithWorker(workerInstance, state, method, secret,
         assert.equal((finalTextEdit.payload.text.match(/آماده طبق ledger/g) || []).length, 2);
         assert.match(finalTextEdit.payload.text, /سهمیهٔ امروز: 2\/18، باقی‌مانده: 16/);
       }
-      assert.equal(state.DB.d1QueryLog.filter(sql =>
-        sql.includes("SELECT key, value FROM panel_state WHERE key IN")).length, 1,
-        button + " must prefetch panel_state once per event");
+      const prefetchQueries = state.DB.d1QueryLog.filter(sql =>
+        sql.includes("SELECT key, value FROM panel_state WHERE key IN"));
+      assert.equal(prefetchQueries.length, 1,
+        button + " must prefetch panel_state once per event: " + JSON.stringify(prefetchQueries));
       stateQueryLogByButton[button] = state.DB.d1QueryLog.slice();
       return state.DB.d1QueryCount;
     };

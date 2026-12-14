@@ -20,12 +20,12 @@ function makeEnv(rows, secret = "s".repeat(32)) {
     PHONE_RELAY_SECRET: secret,
     DB: {
       prepare(sql) {
-        assert.equal(sql, "SELECT key, value FROM panel_state WHERE key IN (?, ?)");
+        assert.equal(sql, "SELECT key AS k, value AS v FROM panel_state WHERE key IN (?, ?)");
         return {
           bind(...args) {
             assert.deepEqual(args, ["bridge_on", "bridge_url"]);
             return {
-              async all() { return { results: rows.map(([key, value]) => ({ key, value })) }; },
+              async all() { return { results: rows.map(([key, value]) => ({ k: key, v: value })) }; },
             };
           },
         };
