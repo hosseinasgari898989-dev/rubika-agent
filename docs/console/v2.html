@@ -564,6 +564,9 @@ V.bridgeRoute = async () => {
   const warning = stale
     ? '<div class="card" style="border:1px solid var(--warn);margin-top:12px"><b>⚠ گوشی در دسترس نیست یا بیش از ۵ دقیقه خبری از آن نرسیده است.</b><div class="s">Termux و تونل گوشی را بررسی کن؛ تا وصل‌شدن گوشی ممکن است مسیر Bridge پاسخ ندهد.</div></div>'
     : '';
+  const secretWarning = state.bridge_on && state.relay_secret_set === false
+    ? '<div class="card" style="border:1px solid var(--warn);margin-top:12px"><b>⚠ سکرت PHONE_RELAY_SECRET در Worker تنظیم نشده یا کوتاه‌تر از ۳۲ کاراکتر است؛ درخواست‌ها هنوز مستقیم می‌روند.</b></div>'
+    : '';
   return card('مسیر ارتباط',
     '<div class="chips">' +
       '<span class="chip">مسیر فعلی: <b>' + (state.bridge_on ? 'Bridge' : 'مستقیم') + '</b></span>' +
@@ -582,7 +585,7 @@ V.bridgeRoute = async () => {
     '<div class="s" style="margin-top:12px">آخرین مشاهدهٔ گوشی: <b>' + E(fmt(state.phone_last_seen)) + '</b><br>' +
     'آخرین آزمایش موفق: ' + E(fmt(state.last_ok)) + '<br>' +
     'آخرین خطای اتصال: ' + E(fmt(state.last_error)) + '</div>' +
-    warning
+    warning + secretWarning
   );
 };
 A.bridgeSave = async () => {
