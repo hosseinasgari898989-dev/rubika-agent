@@ -17,6 +17,8 @@ import urllib.request
 from dataclasses import dataclass
 from typing import Any, Callable, Mapping
 
+from agent.common import rubika_route
+
 RUBIKA_API_BASE = "https://botapi.rubika.ir/v3"
 DEFAULT_CONTROL_URL = "https://rubika-agent.h98609294.workers.dev"
 EXPECTED_CONTROL_HOST = "rubika-agent.h98609294.workers.dev"
@@ -92,14 +94,16 @@ class RubikaBotAPI:
         if method not in ALLOWED_RUBIKA_METHODS:
             raise OwnerConsoleError("rubika_method_not_allowed")
         body = json.dumps(dict(payload), ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        url, extra = rubika_route.api_request(self._token, method)
         request = urllib.request.Request(
-            f"{RUBIKA_API_BASE}/{self._token}/{method}",
+            url,
             data=body,
             method="POST",
             headers={
                 "Accept": "application/json",
                 "Content-Type": "application/json",
                 "User-Agent": "Rubika-Agent-ReadOnly-Operations-Console/1.0",
+                **extra,
             },
         )
         try:
