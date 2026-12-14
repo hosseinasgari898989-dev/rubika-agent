@@ -36,6 +36,7 @@ from urllib.parse import urlsplit
 
 API_HOST = "botapi.rubika.ir"
 DEFAULT_WORKER_URL = "https://rubika-agent.h98609294.workers.dev"
+USER_AGENT = "curl/8.5.0"  # Cloudflare blocks the default Python User-Agent (error 1010)
 MIN_SECRET_CHARS = 32
 DEFAULT_DAILY_MB = 300
 MAX_API_BODY = 1024 * 1024
@@ -155,7 +156,7 @@ class Upstream:
 
 
 def real_fetch(method: str, url: str, headers: dict[str, str], body: bytes | None, timeout: int) -> Upstream:
-    request = urllib.request.Request(url, data=body, method=method, headers=headers)
+    request = urllib.request.Request(url, data=body, method=method, headers={"user-agent": USER_AGENT, **headers})
     try:
         resp = urllib.request.urlopen(request, timeout=timeout)  # noqa: S310 (url is built from validated parts)
         return Upstream(resp.status, resp.headers.get("content-type", "application/octet-stream"), resp)
