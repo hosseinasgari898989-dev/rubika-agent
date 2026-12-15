@@ -29,6 +29,7 @@ jobs:
       AGENT_API_BASE_URL: https://rubika-agent.h98609294.workers.dev
       AGENT_API_TOKEN: ${{ secrets.AGENT_API_TOKEN }}
       RUBIKA_TOKEN: ${{ secrets.RUBIKA_TOKEN }}
+      PHONE_RELAY_SECRET: ${{ secrets.PHONE_RELAY_SECRET }}
       RUBIKA_OWNER_CHAT_ID: ${{ secrets.RUBIKA_OWNER_CHAT_ID }}
       DRAFT_COUNT: ${{ inputs.count }}
       SEND_TO_PV: ${{ inputs.send_to_pv }}
