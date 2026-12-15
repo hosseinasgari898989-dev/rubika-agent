@@ -16,6 +16,7 @@ jobs:
     timeout-minutes: 4
     env:
       RUBIKA_TOKEN: ${{ secrets.RUBIKA_TOKEN }}
+      PHONE_RELAY_SECRET: ${{ secrets.PHONE_RELAY_SECRET }}
       RUBIKA_OWNER_CHAT_ID: ${{ secrets.RUBIKA_OWNER_CHAT_ID }}
       AGENT_API_TOKEN: ${{ secrets.AGENT_API_TOKEN }}
       AGENT_API_BASE_URL: https://rubika-agent.h98609294.workers.dev
