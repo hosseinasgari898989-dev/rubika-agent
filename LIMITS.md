@@ -54,3 +54,17 @@
 ## نکتهٔ صف
 
 گروه concurrency در `.github/workflows/media-download.yml` باید روی `cancel-in-progress: false` بماند. یک دانلود طولانی slot صف را اشغال می‌کند؛ در این مدت jobهای queued سایر اعضا همچنان پنجرهٔ ۳۰ دقیقه‌ای خود را دارند و پس از آن منقضی می‌شوند.
+
+
+## محدودیت‌های پل گوشی (Termux relay)
+
+| مقدار | محل در کد | روش تغییر |
+|---|---|---|
+| سقف داده‌ی روزانه‌ی relay: پیش‌فرض **۳۰۰ مگابایت** در روز؛ بازهٔ مجاز **۱ تا ۵۰۰۰ مگابایت**؛ روز از نیمه‌شب UTC (ساعت ۰۳:۳۰ تهران). بعد از سقف، relay پاسخ `relay_daily_cap` (کد 429) می‌دهد و چیزی به روبیکا نمی‌فرستد؛ شمارنده روی گوشی در `~/.rubika_relay/usage.json` ذخیره می‌شود | `agent/relay/phone_relay.py`، ثابت `DEFAULT_DAILY_MB` و تابع `load_config()` | روی گوشی متغیر `RELAY_DAILY_MB` را قبل از اجرای `start_relay.sh` تنظیم کن. |
+| حداکثر حجم یک درخواست از طریق relay: فراخوانی API تا **۱ مگابایت**؛ آپلود فایل (`/proxy`) تا **۱۰۰ مگابایت** | `agent/relay/phone_relay.py`، ثابت‌های `MAX_API_BODY` و `MAX_PROXY_BODY` | مقدار ثابت‌ها را تغییر بده. |
+| مهلت relay به روبیکا: فراخوانی API **۶۰ ثانیه**؛ فایل **۶۰۰ ثانیه**. مهلت کلاینت‌های GitHub Actions در حالت پل: API **۹۰ ثانیه**، آپلود/دانلود فایل **۶۰۰ ثانیه** | `agent/relay/phone_relay.py`، ثابت‌های `API_TIMEOUT` و `PROXY_TIMEOUT`؛ `agent/source/art_publish.py`، توابع `_rubika`، `_download` و `_upload` | مهلت relay و مهلت کلاینت را هماهنگ تغییر بده (مهلت کلاینت نباید کمتر از مهلت relay باشد). |
+| ارسال مستقیم ویدیو در حالت پل: حداکثر **۱۰ مگابایت** (کمتر از `RUBIKA_DL_MAX_MB` اگر آن کوچک‌تر باشد)؛ فایل بزرگ‌تر به‌صورت لینک موقت MEGA فرستاده می‌شود. در حالت مستقیم، سقف عادی (پیش‌فرض ۴۰ مگابایت) برقرار است | `agent/source/media_download.py`، ثابت `BRIDGE_DIRECT_BYTES` و تابع `direct_bytes()` | مقدار `BRIDGE_DIRECT_BYTES` را تغییر بده؛ مصرف اینترنت گوشی و مهلت تونل Cloudflare را در نظر بگیر. |
+| دریافت پیام‌های ورودی از روبیکا (فقط وقتی پل روشن است): هر **۲ ثانیه** یک `getUpdates` (اگر پیام باشد هر ۰٫۵ ثانیه)؛ ضربان (heartbeat) به Worker هر **۶۰ ثانیه**؛ هر درخواست حداکثر **۲۰** پیام. هنگام روشن شدن پل، پیام‌های قدیمی رد می‌شوند و دوباره پردازش نمی‌شوند | `agent/relay/phone_relay.py`، کلاس `Poller` و ثابت‌های `HEARTBEAT_SECONDS` و `POLL_LIMIT` | ثابت‌ها را تغییر بده؛ هر heartbeat یک درخواست Worker است (حدود ۱۴۴۰ درخواست در روز از سقف ۱۰۰٬۰۰۰). |
+| نتیجهٔ نامعلوم ارسال (timeout یا خطای شبکه) هرگز دوباره ارسال نمی‌شود: relay پاسخ 504 یا 502 می‌دهد و کار `uncertain` می‌شود | `agent/relay/phone_relay.py`، تابع `_forward()` | قانون ثابت پروژه است؛ تغییر نده. |
+| مقصدهای مجاز relay: فقط `botapi.rubika.ir` و میزبان‌های تک‌بخشی `<name>.rubika.ir` با https؛ هر درخواست باید هدر `x-relay-secret` (حداقل **۳۲ حرف**) داشته باشد. آدرس پل در کنسول فقط به شکل `https://<name>.trycloudflare.com` پذیرفته می‌شود | `agent/relay/phone_relay.py`، `HOST_RE` و `MIN_SECRET_CHARS`؛ `agent/common/rubika_route.py`، `FILE_HOST_PATTERN` و `BRIDGE_URL_PATTERN`؛ `src/bridge_api.js` | هر تغییر باید در JS و Python هم‌زمان انجام شود؛ تست‌های `tests/test_phone_relay.py` و `tests/test_bridge_callers.py` هماهنگی را نگه می‌دارند. |
+| workflowهایی که `secrets.RUBIKA_TOKEN` دارند (به‌جز `ci.yml`) باید در همان env هر سه مورد `PHONE_RELAY_SECRET`، `AGENT_API_TOKEN` و `AGENT_API_BASE_URL` را داشته باشند؛ در غیر این‌صورت مسیر همیشه مستقیم می‌ماند | `.github/workflows/*.yml` | تست `tests/test_workflow_bridge_env.py` این قاعده را کنترل می‌کند. |
