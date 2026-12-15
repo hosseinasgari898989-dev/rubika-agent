@@ -332,6 +332,12 @@ export async function handleArtEvent(env, ctx, request) {
   if (!safeEqual(match[1], expected)) return false;
   let body;
   try { body = await request.clone().json(); } catch { return false; }
+  return handleArtBody(env, ctx, body);
+}
+
+// Shared by the webhook path and the phone bridge (/bridge/in).
+export async function handleArtBody(env, ctx, body) {
+  if (env.RUBIKA_ART_INTAKE === "off" || !env.DB || !env.RUBIKA_TOKEN) return false;
   const ev = normalize(body);
   if (!ev || ev.botAuthored) return false;
   if (!isPrivateChat(ev)) return (await handleSongGroup(env, ctx, ev, extractFile(body))) || (await handleDlGroup(env, ctx, ev)) || handleArtGroup(env, ctx, ev);
