@@ -544,7 +544,7 @@ def main() -> int:
                         if page.locator('#view #bridge_url').count() != 1:
                             failures.append("bridgeRoute: tunnel URL input is missing")
                     if page_id == "bridgeHelp":
-                        if "هنوز پیاده‌سازی نشده" not in text or "دو برابر" not in text:
+                        if "agent/relay/README_FA.md" not in text or "۳۰۰ مگابایت" not in text or "دو برابر" not in text or "PR بعدی" in text or "هنوز پیاده‌سازی نشده" in text:
                             failures.append("bridgeHelp: daily cap or doubled data-use warning is missing")
                     if page_id == "soon":
                         legacy_link = page.locator('#view a[href="legacy.html"]')
