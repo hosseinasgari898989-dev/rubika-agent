@@ -140,10 +140,11 @@ class Usage:
 class Upstream:
     """Result of one upstream request: status, content type and a reader."""
 
-    def __init__(self, status: int, content_type: str, resp: Any):
+    def __init__(self, status: int, content_type: str, resp: Any, length: int | None = None):
         self.status = status
         self.content_type = content_type
         self._resp = resp
+        self.length = length
 
     def read(self, size: int) -> bytes:
         return self._resp.read(size)
@@ -155,13 +156,21 @@ class Upstream:
             pass
 
 
+def _content_length(headers: Any) -> int | None:
+    try:
+        value = int(headers.get("content-length"))
+    except (AttributeError, TypeError, ValueError):
+        return None
+    return value if value >= 0 else None
+
+
 def real_fetch(method: str, url: str, headers: dict[str, str], body: bytes | None, timeout: int) -> Upstream:
     request = urllib.request.Request(url, data=body, method=method, headers={"user-agent": USER_AGENT, **headers})
     try:
         resp = urllib.request.urlopen(request, timeout=timeout)  # noqa: S310 (url is built from validated parts)
-        return Upstream(resp.status, resp.headers.get("content-type", "application/octet-stream"), resp)
+        return Upstream(resp.status, resp.headers.get("content-type", "application/octet-stream"), resp, _content_length(resp.headers))
     except urllib.error.HTTPError as err:
-        return Upstream(err.code, err.headers.get("content-type", "application/octet-stream"), err)
+        return Upstream(err.code, err.headers.get("content-type", "application/octet-stream"), err, _content_length(err.headers))
 
 
 def is_timeout(error: BaseException) -> bool:
@@ -296,19 +305,31 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(504, {"ok": False, "error": "upstream_timeout"})
             return self._json(502, {"ok": False, "error": "upstream_unreachable"})
         received = 0
+        chunked = upstream.length is None
         try:
+            if chunked:
+                self.protocol_version = "HTTP/1.1"  # chunked needs HTTP/1.1; the connection is closed after this response anyway
             self.send_response(upstream.status)
             self.send_header("content-type", upstream.content_type)
             self.send_header("connection", "close")
+            if chunked:
+                self.send_header("transfer-encoding", "chunked")
+            else:
+                self.send_header("content-length", str(upstream.length))
             self.end_headers()
             while True:
                 chunk = upstream.read(CHUNK)
                 if not chunk:
                     break
                 received += len(chunk)
-                self.wfile.write(chunk)
+                if chunked:
+                    self.wfile.write(("%x\r\n" % len(chunk)).encode("ascii") + chunk + b"\r\n")
+                else:
+                    self.wfile.write(chunk)
+            if chunked:
+                self.wfile.write(b"0\r\n\r\n")  # final chunk ONLY when the upstream body ended normally
         except Exception:
-            pass
+            pass  # no final chunk / short body: the client sees an incomplete response and must treat it as failed
         finally:
             upstream.close()
             usage.add(sent + received)

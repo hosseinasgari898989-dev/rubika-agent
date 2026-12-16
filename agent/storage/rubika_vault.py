@@ -26,6 +26,17 @@ _VIDEO = {".mp4", ".m4v", ".mov", ".webm"}
 _IMAGE = {".png", ".jpg", ".jpeg", ".webp"}
 
 
+def _expected_length(resp) -> int | None:
+    """Size announced by the server, or None when it is unknown or the body is content-encoded."""
+    try:
+        if resp.headers.get("content-encoding"):
+            return None
+        value = int(resp.headers.get("content-length"))
+    except (AttributeError, TypeError, ValueError):
+        return None
+    return value if value >= 0 else None
+
+
 class RubikaVaultProvider:
     kind = "rubika"
 
@@ -113,11 +124,18 @@ class RubikaVaultProvider:
             resp = self.session.get(source_url, stream=True, timeout=self.timeout, headers={"User-Agent": "rubika-agent-brain/1.0", **extra})
             if resp.status_code >= 400:
                 raise MegaStorageError(f"{self.name}_download_http_{resp.status_code}")
+            expected = _expected_length(resp)
+            received = 0
             with target.open("wb") as fh:
                 for chunk in resp.iter_content(1024 * 1024):
                     fh.write(chunk)
+                    received += len(chunk)
         except requests.RequestException as exc:
+            target.unlink(missing_ok=True)
             raise MegaStorageError(f"{self.name}_download_network_error") from exc
+        if expected is not None and received != expected:
+            target.unlink(missing_ok=True)
+            raise MegaStorageError(f"{self.name}_download_incomplete")
         if not target.is_file() or target.stat().st_size <= 0:
             raise MegaStorageError("download_output_missing")
         return target
