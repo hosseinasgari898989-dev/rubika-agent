@@ -239,7 +239,7 @@ A.bridgeTest = async () => {
 V.bridgeHelp = async () => card('راهنمای قطعی IP',
   '<div class="s">این مسیر وقتی به کار می‌آید که روبیکا اتصال از IP خارجی را مسدود کند.</div>' +
   '<ol style="padding-right:22px;margin-top:12px">' +
-    '<li>(به‌زودی) در Termux فرمان یک‌خطی فایل agent/relay/README_FA.md را اجرا کن؛ PHONE_RELAY_SECRET را هم در GitHub Secrets و هم در Cloudflare بگذار؛ لینک trycloudflare را اینجا بچسبان و بعد Bridge را روشن کن.</li>' +
+    '<li>در Termux فرمان یک‌خطی فایل agent/relay/README_FA.md را اجرا کن؛ PHONE_RELAY_SECRET را هم در GitHub Secrets و هم در Cloudflare بگذار؛ لینک trycloudflare را اینجا بچسبان و بعد Bridge را روشن کن.</li>' +
     '<li>صبر کن تا لینک بزرگ <code>https://…trycloudflare.com</code> چاپ شود.</li>' +
     '<li>لینک را کپی کن، در صفحهٔ «مسیر ارتباط» بچسبان و «ذخیره» را بزن.</li>' +
     '<li>بعد «آزمایش اتصال» را بزن؛ اگر موفق بود، «روشن کردن Bridge» را انتخاب کن.</li>' +
