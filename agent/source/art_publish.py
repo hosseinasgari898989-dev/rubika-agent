@@ -69,8 +69,13 @@ def _download(url: str) -> bytes:
     target, extra = rubika_route.file_request(url)
     with urllib.request.urlopen(urllib.request.Request(target, headers={"User-Agent": "rubika-agent-brain/1.0", **extra}), timeout=600 if extra else 60) as response:
         body = response.read(MAX_IMAGE_BYTES + 1)
+        announced = response.headers.get("Content-Length")
+        encoded = response.headers.get("Content-Encoding")
     if not body or len(body) > MAX_IMAGE_BYTES:
         raise RuntimeError("image_size_invalid")
+    # http.client does not raise on an early end of a read(amt): compare with the announced size.
+    if isinstance(announced, str) and announced.isdigit() and not encoded and int(announced) != len(body):
+        raise RuntimeError("download_incomplete")
     return body
 
 

@@ -86,6 +86,13 @@ def _fetch_file(url, dest, limit=MAX_FILE):
                 if size > limit:
                     raise _TooLarge()
                 f.write(chunk)
+        announced = r.headers.get("Content-Length")
+        if isinstance(announced, str) and announced.isdigit() and not r.headers.get("Content-Encoding") and int(announced) != size:
+            try:
+                os.remove(dest)
+            except OSError:
+                pass
+            raise ValueError("download_incomplete")
 
 
 def _make_progress(env, job_id, seen=None):
