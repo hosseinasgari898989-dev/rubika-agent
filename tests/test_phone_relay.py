@@ -110,7 +110,8 @@ class RelayServerTests(ServerCase):
         self.assertEqual(self.fetch.calls, [])
 
     def test_api_body_too_large(self):
-        status, _ = self.request("POST", "/v3/" + TOKEN + "/sendMessage", b"x" * (pr.MAX_API_BODY + 1))
+        # Announce an oversized body without sending it: the relay answers 413 before reading any body, so there is no unread data that could reset the socket (sending 1 MB here was racy and failed with BrokenPipeError).
+        status, _ = self.request("POST", "/v3/" + TOKEN + "/sendMessage", None, headers={"content-length": str(pr.MAX_API_BODY + 1)})
         self.assertEqual(status, 413)
         self.assertEqual(self.fetch.calls, [])
 
