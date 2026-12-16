@@ -101,12 +101,32 @@ const first = groupMsg("/ https://www.instagram.com/reel/BBBBB22222/", "u0A", "b
   assert.equal(github().length, 1);
 }
 
-// D. Owner PV command /دانلود وضعیت is answered through the bridge.
+// D. Owner PV status reply uses the real downloader status text and processes duplicates once.
 {
   calls = [];
-  const res = await bridge(pvMsg("/دانلود وضعیت"));
+  const statusUpdate = pvMsg("/دانلود وضعیت");
+  const before = sentTo(OWNER_PV).length;
+  const res = await bridge(statusUpdate);
   assert.equal(res.status, 200);
-  assert.ok(sentTo(OWNER_PV).length >= 1, "owner PV got a reply");
+  const ownerReplies = sentTo(OWNER_PV);
+  assert.ok(ownerReplies.length >= 1, "owner PV got a reply");
+  const statusReply = ownerReplies.at(-1)?.body?.text || "";
+  assert.ok(statusReply.includes("📥 دانلودر گروه:"), "owner PV got the downloader status reply");
+  assert.ok(!statusReply.includes("برای شروع"), "owner PV did not get the old panel reply");
+  const duplicate = await bridge(statusUpdate);
+  assert.equal(duplicate.status, 200);
+  assert.equal(sentTo(OWNER_PV).length - before, 1, "the duplicate owner command is processed once");
+}
+
+// D2. Owner PV can disable and re-enable the downloader through the bridge.
+{
+  calls = [];
+  const off = await bridge(pvMsg("/دانلود خاموش"));
+  assert.equal(off.status, 200);
+  assert.equal(env.DB.db.prepare("SELECT value FROM panel_state WHERE key='dl_enabled'").get()?.value, "false");
+  const on = await bridge(pvMsg("/دانلود روشن"));
+  assert.equal(on.status, 200);
+  assert.equal(env.DB.db.prepare("SELECT value FROM panel_state WHERE key='dl_enabled'").get()?.value, "true");
 }
 
 // E. A normal panel command still falls through to the old bridge path: 200, no download job, no dispatch.
@@ -115,6 +135,7 @@ const first = groupMsg("/ https://www.instagram.com/reel/BBBBB22222/", "u0A", "b
   const before = jobs().length;
   const res = await bridge(pvMsg("/menu"));
   assert.equal(res.status, 200);
+  assert.ok(sentTo(OWNER_PV).length >= 1, "owner PV got the menu reply");
   assert.equal(jobs().length, before);
   assert.equal(github().length, 0);
 }
