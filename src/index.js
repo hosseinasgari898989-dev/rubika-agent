@@ -4,6 +4,7 @@ import { getPublishingControl, publishingControlReasonFa, startPublishingControl
 import { dispatchMobXWorkflow, handleOwnerPanel, processBridgeUpdate } from "./owner_panel.js";
 import { getLastWorkflowCronResult, runWorkflowCron } from "./workflow_cron.js";
 import { handleBridgeApi, handleBridgeIn } from "./bridge_api.js";
+import { probeSelfbot } from "./selfbot_probe.js";
 const SERVICE = "rubika-agent";
 const PUBLISHING_ENABLED = false;
 const MAX_BODY_BYTES = 32 * 1024;
@@ -1937,6 +1938,9 @@ async function route(request, env, ctx) {
       return json({ ok: false, error: "unauthorized" }, 401);
     }
 
+    if (path === "/api/brain/selfbot/probe" && request.method === "GET") {
+      return json(await probeSelfbot());
+    }
     if (path === "/api/brain/publishing-control" && request.method === "GET") {
       const control = await getPublishingControl(env.DB);
       if (!control.ok) return json({ ok: false, error: "publishing_control_unavailable", reason_fa: publishingControlReasonFa(control) }, 503);
