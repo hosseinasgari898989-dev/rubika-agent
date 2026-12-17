@@ -34,7 +34,7 @@ jobs:
       PROBE_SAMPLE_URL: ${{ inputs.sample_url }}
     steps:
       - name: Check out the automation code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: main
           persist-credentials: false
@@ -75,7 +75,7 @@ jobs:
 
       - name: Check out pinned Cobalt source
         if: ${{ inputs.use_cobalt == true }}
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: imputnet/cobalt
           ref: a636575b09de1fc55d9b8cd98cac88f5f2f16b42

@@ -23,7 +23,7 @@ jobs:
       PHONE_RELAY_SECRET: ${{ secrets.PHONE_RELAY_SECRET }}
       STORAGE_PROVIDERS_JSON: ${{ vars.STORAGE_PROVIDERS_JSON || '' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: main
           persist-credentials: false

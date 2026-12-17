@@ -23,7 +23,7 @@ jobs:
       PHONE_RELAY_SECRET: ${{ secrets.PHONE_RELAY_SECRET }}
       RUBIKA_OWNER_CHAT_ID: ${{ secrets.RUBIKA_OWNER_CHAT_ID }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: actions/setup-python@v5
