@@ -92,6 +92,7 @@ jobs:
       - name: Run Cloudflare Worker unit tests
         run: |
           node tests/worker.test.mjs
+          node tests/rubika_route_check.mjs
           node tests/failed_media_api.test.mjs
           node tests/failed_media_list_api.test.mjs
           node tests/failed_media_delete_api.test.mjs

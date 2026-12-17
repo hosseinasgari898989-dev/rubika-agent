@@ -124,6 +124,8 @@ class RubikaPublisher:
         self.channel_guid = channel_guid.strip()
         if bot_factory is None:
             from rubka import Bot
+            from agent.common.rubika_route import install_requests_bridge
+            install_requests_bridge()
             bot_factory = Bot
         self.bot = bot_factory(token=token, timeout=30, show_progress=True)
 

@@ -4,8 +4,8 @@
 // Only tiny operational rows live in D1 (jobs, cache of Rubika file_ids, per-member limit). No media is stored.
 import { parseDownloadRequest, parseQualityAnswer, parseYesNo } from "./dl_links.js";
 import { expirePendingQuestions } from "./dl_cron.js";
+import { rubikaRoute } from "./rubika_base.js";
 
-const RUBIKA_API = "https://botapi.rubika.ir/v3";
 const DEFAULT_GROUP = "g0HOrsP0541eac40b98b1ac48a542eac";
 const WORKFLOW = "media-download.yml";
 const LIMIT_MS = 10 * 60 * 1000;
@@ -50,8 +50,10 @@ export async function rb(env, method, payload) {
   const token = typeof env?.RUBIKA_TOKEN === "string" ? env.RUBIKA_TOKEN.trim() : "";
   if (!token) return { ok: false, data: null };
   try {
-    const res = await fetch(RUBIKA_API + "/" + token + "/" + method, {
-      method: "POST", headers: { "content-type": "application/json" },
+    const route = await rubikaRoute(env);
+    const headers = { "content-type": "application/json", ...(route.secret ? { "x-relay-secret": route.secret } : {}) };
+    const res = await fetch(route.base + "/" + token + "/" + method, {
+      method: "POST", headers,
       body: JSON.stringify(payload), signal: AbortSignal.timeout(10000),
     });
     const data = await res.json().catch(() => null);

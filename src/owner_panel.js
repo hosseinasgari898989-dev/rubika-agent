@@ -7,8 +7,8 @@ import { buildMobXNoCaptionCaption, maxMobXCaptionChars, normalizeMobXCaption } 
 import { normalizeMobXLink } from "./mob_x_link.js";
 import { findMobXDuplicate, normalizeMobXExternalId } from "./mob_x_identity.js";
 import { isBotOff, setBotPower } from "./bot_power.js";
+import { rubikaRoute } from "./rubika_base.js";
 
-const RUBIKA_API = "https://botapi.rubika.ir/v3";
 const HOOK_TYPES = ["ReceiveUpdate", "ReceiveInlineMessage", "ReceiveQuery"];
 const MAX_BODY = 64 * 1024;
 const PRIVATE_TYPES = new Set(["private", "privatechat", "user", "userchat", "personal"]);
@@ -102,7 +102,7 @@ const HOME_TEXT = "🤖 **پنل مدیریت Rubika-Agent**\n\nیکی از بخ
 async function homeText(env) {
   try { return await homeSummary(env); } catch { return HOME_TEXT; }
 }
-const HELP_TEXT = "❓ **راهنما**\n\n• /menu یا «منو»: منوی اصلی\n• /status وضعیت، /queue صف، /ai هوش مصنوعی، /report گزارش کامل\n• /digest خلاصهٔ ۲۴ ساعت، /errors خطاها، /runs اجراها\n• /links لینک‌های X، /ailog تاریخچهٔ AI\n• /debug: خطای آخر و مشخصات امن رویداد آخر\n• /panelmode atomic|inplace: حالت هماهنگی پنل (مالک اصلی)\n• /register ثبت دوبارهٔ اتصال لحظه‌ای\n\nاین نسخه گزارش می‌دهد و لینک X را ذخیره می‌کند؛ انتشار خودکار از این پنل انجام نمی‌شود.\n\nدستورهای متنی (هر کدام همان دکمه است):\n/اسکن_و_انتشار — 🚀 اسکن و انتشار (اسکن عمیق)\n/اسکن — 🔎 اسکن فوری، فقط گزارش\n/بازبینی — 🎵 تیک‌تاک، در انتظار تأیید شما\n/توقف — 🛑 توقف اضطراری انتشار\n/ربات — ⏻ خاموش/روشن کردن ربات\n/تلاش_مجدد — 🔁 تلاش مجدد ناموفق‌ها (فقط لینک‌های Mob)\n/وضعیت /صف /گزارش /خطاها /راهنما /منو — صفحه‌های همنام\n/fix یا /تازه — ارسال پنل تازه وقتی دکمه‌ها به‌روز نمی‌شوند\n(نیم‌فاصله/فاصله در دستور ممکن نیست؛ از زیرخط استفاده کن.)"; 
+const HELP_TEXT = "❓ **راهنما**\n\n• /menu یا «منو»: منوی اصلی\n• /status وضعیت، /queue صف، /ai هوش مصنوعی، /report گزارش کامل\n• /digest خلاصهٔ ۲۴ ساعت، /errors خطاها، /runs اجراها\n• /links لینک‌های X، /ailog تاریخچهٔ AI\n• /debug: خطای آخر و مشخصات امن رویداد آخر\n• /panelmode atomic|inplace: حالت هماهنگی پنل (مالک اصلی)\n• /register ثبت دوبارهٔ اتصال لحظه‌ای\n• مسیر ارتباط روبیکا: از کنسول وب، بخش «مسیر ارتباط» (Bridge)؛ مسیر پیش‌فرض مستقیم است.\n\nاین نسخه گزارش می‌دهد و لینک X را ذخیره می‌کند؛ انتشار خودکار از این پنل انجام نمی‌شود.\n\nدستورهای متنی (هر کدام همان دکمه است):\n/اسکن_و_انتشار — 🚀 اسکن و انتشار (اسکن عمیق)\n/اسکن — 🔎 اسکن فوری، فقط گزارش\n/بازبینی — 🎵 تیک‌تاک، در انتظار تأیید شما\n/توقف — 🛑 توقف اضطراری انتشار\n/ربات — ⏻ خاموش/روشن کردن ربات\n/تلاش_مجدد — 🔁 تلاش مجدد ناموفق‌ها (فقط لینک‌های Mob)\n/وضعیت /صف /گزارش /خطاها /راهنما /منو — صفحه‌های همنام\n/fix یا /تازه — ارسال پنل تازه وقتی دکمه‌ها به‌روز نمی‌شوند\n(نیم‌فاصله/فاصله در دستور ممکن نیست؛ از زیرخط استفاده کن.)"; 
 
 // ---------- event normalisation (webhook shapes: {update}, {inline_message}, or a bare update)
 const bad = (o, k) => o && typeof o === "object" && o[k] === true;
@@ -358,8 +358,10 @@ async function rubika(env, method, payload, { skipFreshnessCheck = false } = {})
   let res;
   const requestStartedAt = performance.now();
   try {
-    res = await fetch(RUBIKA_API + "/" + env.RUBIKA_TOKEN + "/" + method, {
-      method: "POST", headers: { "content-type": "application/json" },
+    const route = await rubikaRoute(env);
+    const headers = { "content-type": "application/json", ...(route.secret ? { "x-relay-secret": route.secret } : {}) };
+    res = await fetch(route.base + "/" + env.RUBIKA_TOKEN + "/" + method, {
+      method: "POST", headers,
       body: JSON.stringify(payload), signal: AbortSignal.timeout(12_000),
     });
   } catch (error) {
@@ -1707,6 +1709,11 @@ async function recordGroupProbe(env, ev) {
     }));
   } catch { /* diagnostics only */ }
 }
+export async function processBridgeUpdate(env, selfFetch, origin, body) {
+  const ev = normalize(body);
+  return processEvent(env, selfFetch, origin, ev);
+}
+
 async function processEvent(env, selfFetch, origin, ev) {
   if (!ev) return;
   const timing = {
@@ -2049,7 +2056,6 @@ export async function handleOwnerPanel(request, env, ctx, selfFetch) {
   if (Number(request.headers.get("content-length") || 0) > MAX_BODY) return json({ ok: false, error: "too_large" }, 413);
   let body = null;
   try { body = await request.json(); } catch { return json({ ok: true }); }
-  const ev = normalize(body);
-  ctx.waitUntil(processEvent(env, selfFetch, url.origin, ev).catch(() => {}));
+  ctx.waitUntil(processBridgeUpdate(env, selfFetch, url.origin, body).catch(() => {}));
   return json({ ok: true });
 }

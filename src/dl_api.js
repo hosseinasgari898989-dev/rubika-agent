@@ -2,8 +2,8 @@
 // /api/dl/next  -> claims one queued job (queued -> running)
 // /api/dl/mark  -> sending | done | failed | uncertain (the Worker edits/deletes the group status message)
 import { askLowerQuality, ensureDlTables, settleStuckSending, UNCERTAIN_TEXT } from "./dl_intake.js";
+import { rubikaRoute } from "./rubika_base.js";
 
-const RUBIKA_API = "https://botapi.rubika.ir/v3";
 const WINDOW_MS = 30 * 60 * 1000;
 const KEY_RE = /^(?:ig|tt):[A-Za-z0-9_-]{5,30}$/;
 const LINK_URL_RE = /^https:\/\/mega\.(?:nz|io)\/file\/[A-Za-z0-9_-]{6,16}#[A-Za-z0-9_-]{20,80}$/;
@@ -35,8 +35,10 @@ function safeEqual(a, b) {
 
 async function rb(env, method, payload) {
   try {
-    const res = await fetch(RUBIKA_API + "/" + env.RUBIKA_TOKEN + "/" + method, {
-      method: "POST", headers: { "content-type": "application/json" },
+    const route = await rubikaRoute(env);
+    const headers = { "content-type": "application/json", ...(route.secret ? { "x-relay-secret": route.secret } : {}) };
+    const res = await fetch(route.base + "/" + env.RUBIKA_TOKEN + "/" + method, {
+      method: "POST", headers,
       body: JSON.stringify(payload), signal: AbortSignal.timeout(10000),
     });
     const data = await res.json().catch(() => null);

@@ -4,8 +4,8 @@ import { safeEqual } from "./owner_panel.js";
 import { clampQuota, durationLabel, memberLabel, parseOwnerCommand } from "./art_logic.js";
 import { ensureTables } from "./art_intake.js";
 import { sendIdCard, sendIdList } from "./art_ids.js";
+import { rubikaRoute } from "./rubika_base.js";
 
-const RUBIKA_API = "https://botapi.rubika.ir/v3";
 const DEFAULT_GROUP = "g0HOrsP0541eac40b98b1ac48a542eac";
 const GROUP_COMMANDS = new Set(["grant", "revoke", "block", "unblock", "members", "idinfo", "idlist"]);
 const KEEP_MS = 3 * 24 * 3600 * 1000;
@@ -34,8 +34,10 @@ let groupTableReady = false;
 
 async function rb(env, method, payload) {
   try {
-    const res = await fetch(RUBIKA_API + "/" + env.RUBIKA_TOKEN + "/" + method, {
-      method: "POST", headers: { "content-type": "application/json" },
+    const route = await rubikaRoute(env);
+    const headers = { "content-type": "application/json", ...(route.secret ? { "x-relay-secret": route.secret } : {}) };
+    const res = await fetch(route.base + "/" + env.RUBIKA_TOKEN + "/" + method, {
+      method: "POST", headers,
       body: JSON.stringify(payload), signal: AbortSignal.timeout(10000),
     });
     const data = await res.json().catch(() => null);

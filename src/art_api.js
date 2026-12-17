@@ -1,16 +1,18 @@
 // Worker API used by the Python art publisher (GitHub Actions). Bearer AGENT_API_TOKEN.
 import { safeEqual } from "./owner_panel.js";
 import { ensureTables } from "./art_intake.js";
+import { rubikaRoute } from "./rubika_base.js";
 
-const RUBIKA_API = "https://botapi.rubika.ir/v3";
 const USERNAME_RE = /^[A-Za-z][A-Za-z0-9_]{2,31}$/;
 const MAX_TRIES = 3;
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
 async function rb(env, method, payload) {
   try {
-    const res = await fetch(RUBIKA_API + "/" + env.RUBIKA_TOKEN + "/" + method, {
-      method: "POST", headers: { "content-type": "application/json" },
+    const route = await rubikaRoute(env);
+    const headers = { "content-type": "application/json", ...(route.secret ? { "x-relay-secret": route.secret } : {}) };
+    const res = await fetch(route.base + "/" + env.RUBIKA_TOKEN + "/" + method, {
+      method: "POST", headers,
       body: JSON.stringify(payload), signal: AbortSignal.timeout(10000),
     });
     const data = await res.json().catch(() => null);

@@ -13,6 +13,7 @@ from pathlib import Path
 
 import requests
 
+from agent.common import rubika_route
 from agent.storage.mega import MegaStorageError
 
 API = "https://botapi.rubika.ir/v3"
@@ -23,6 +24,17 @@ _NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,19}$")
 _ID = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
 _VIDEO = {".mp4", ".m4v", ".mov", ".webm"}
 _IMAGE = {".png", ".jpg", ".jpeg", ".webp"}
+
+
+def _expected_length(resp) -> int | None:
+    """Size announced by the server, or None when it is unknown or the body is content-encoded."""
+    try:
+        if resp.headers.get("content-encoding"):
+            return None
+        value = int(resp.headers.get("content-length"))
+    except (AttributeError, TypeError, ValueError):
+        return None
+    return value if value >= 0 else None
 
 
 class RubikaVaultProvider:
@@ -47,8 +59,9 @@ class RubikaVaultProvider:
 
     def _call(self, method, payload):
         try:
-            resp = self.session.post(f"{API}/{self.token}/{method}", json=payload, timeout=self.timeout,
-                                     headers={"User-Agent": "rubika-agent-brain/1.0"})
+            url, extra = rubika_route.api_request(self.token, method)
+            resp = self.session.post(url, json=payload, timeout=self.timeout,
+                                     headers={"User-Agent": "rubika-agent-brain/1.0", **extra})
             data = resp.json()
         except (requests.RequestException, ValueError) as exc:
             raise MegaStorageError(f"{self.name}_{method}_network_error") from exc
@@ -84,8 +97,9 @@ class RubikaVaultProvider:
         mime = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
         try:
             with path.open("rb") as fh:
-                resp = self.session.post(upload_url, files={"file": (path.name, fh, mime)}, timeout=self.timeout,
-                                         headers={"User-Agent": "rubika-agent-brain/1.0"})
+                target_url, extra = rubika_route.file_request(upload_url)
+                resp = self.session.post(target_url, files={"file": (path.name, fh, mime)}, timeout=self.timeout,
+                                         headers={"User-Agent": "rubika-agent-brain/1.0", **extra})
             file_id = str(((resp.json() or {}).get("data") or {}).get("file_id") or "")
         except (requests.RequestException, ValueError) as exc:
             raise MegaStorageError(f"{self.name}_upload_network_error") from exc
@@ -106,14 +120,22 @@ class RubikaVaultProvider:
         dest.mkdir(parents=True, exist_ok=True)
         target = dest / filename
         try:
-            resp = self.session.get(url, stream=True, timeout=self.timeout, headers={"User-Agent": "rubika-agent-brain/1.0"})
+            source_url, extra = rubika_route.file_request(url)
+            resp = self.session.get(source_url, stream=True, timeout=self.timeout, headers={"User-Agent": "rubika-agent-brain/1.0", **extra})
             if resp.status_code >= 400:
                 raise MegaStorageError(f"{self.name}_download_http_{resp.status_code}")
+            expected = _expected_length(resp)
+            received = 0
             with target.open("wb") as fh:
                 for chunk in resp.iter_content(1024 * 1024):
                     fh.write(chunk)
+                    received += len(chunk)
         except requests.RequestException as exc:
+            target.unlink(missing_ok=True)
             raise MegaStorageError(f"{self.name}_download_network_error") from exc
+        if expected is not None and received != expected:
+            target.unlink(missing_ok=True)
+            raise MegaStorageError(f"{self.name}_download_incomplete")
         if not target.is_file() or target.stat().st_size <= 0:
             raise MegaStorageError("download_output_missing")
         return target

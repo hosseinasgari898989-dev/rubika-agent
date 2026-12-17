@@ -12,6 +12,7 @@ import tempfile
 import time
 from urllib.parse import urlsplit
 
+from agent.common import rubika_route
 from agent.source import dl_mega_link, media_photos
 from agent.source.art_publish import _api, _rubika, _upload, publishing_allowed
 
@@ -44,6 +45,15 @@ def max_bytes(env: dict) -> int:
     raw = env.get("RUBIKA_DL_MAX_MB", "")
     mb = int(raw) if raw.isdigit() else 40
     return min(100, max(5, mb)) * 1024 * 1024
+
+
+BRIDGE_DIRECT_BYTES = 10 * 1024 * 1024
+
+
+def direct_bytes(env: dict) -> int:
+    """Direct-send limit. Through the phone bridge it is at most 10 MB (mobile data and tunnel time limits)."""
+    limit = max_bytes(env)
+    return min(limit, BRIDGE_DIRECT_BYTES) if rubika_route.get_route()["bridge"] else limit
 
 
 def link_bytes(env: dict) -> int:
@@ -315,7 +325,7 @@ def process(env: dict, item: dict) -> str:
         if error or not video:
             mark({"status": "failed", "error": error or "download_failed"})
             return error or "download_failed"
-        if os.path.getsize(video) > max_bytes(env):
+        if os.path.getsize(video) > direct_bytes(env):
             return send_link(env, item, video, mark)
         state = {"sending": False, "gone": False, "uncertain": False, "file_id": None}
         small = None

@@ -162,6 +162,19 @@ class FakeResp:
         return iter(self._chunks)
 
 
+class FakeDownloadResp(FakeResp):
+    def __init__(self, chunks, headers=None, status=200):
+        super().__init__(status=status, chunks=chunks)
+        self.headers = headers or {}
+
+
+class FailingDownloadResp(FakeDownloadResp):
+    def iter_content(self, n):
+        import requests
+        yield b"partial"
+        raise requests.ConnectionError("connection reset")
+
+
 class FakeSession:
     def __init__(self, posts=(), gets=()):
         self.posts, self.gets, self.calls = list(posts), list(gets), []
@@ -206,6 +219,39 @@ class VaultTests(unittest.TestCase):
     def test_download_writes_file(self):
         v, _ = self.vault([ok({"download_url": "https://dl.example/f"})], [FakeResp(chunks=[b"ab", b"cd"])])
         out = v.download("/Rubika-Agent/staging/@rb/123/77/v.mp4", tempfile.mkdtemp())
+        self.assertEqual(out.read_bytes(), b"abcd")
+
+    def test_download_rejects_short_content_length_and_removes_partial_file(self):
+        folder = Path(tempfile.mkdtemp())
+        response = FakeDownloadResp([b"x" * 300], headers={"content-length": "1000"})
+        v, _ = self.vault([ok({"download_url": "https://dl.example/f"})], [response])
+        with self.assertRaisesRegex(MegaStorageError, "incomplete"):
+            v.download("/Rubika-Agent/staging/@rb/123/77/v.mp4", folder)
+        self.assertFalse((folder / "v.mp4").exists())
+
+    def test_download_network_error_removes_partial_file(self):
+        folder = Path(tempfile.mkdtemp())
+        v, _ = self.vault([ok({"download_url": "https://dl.example/f"})], [FailingDownloadResp([])])
+        with self.assertRaisesRegex(MegaStorageError, "network_error"):
+            v.download("/Rubika-Agent/staging/@rb/123/77/v.mp4", folder)
+        self.assertFalse((folder / "v.mp4").exists())
+
+    def test_download_with_matching_content_length_succeeds(self):
+        folder = Path(tempfile.mkdtemp())
+        v, _ = self.vault(
+            [ok({"download_url": "https://dl.example/f"})],
+            [FakeDownloadResp([b"ab", b"cd"], headers={"content-length": "4"})],
+        )
+        out = v.download("/Rubika-Agent/staging/@rb/123/77/v.mp4", folder)
+        self.assertEqual(out.read_bytes(), b"abcd")
+
+    def test_download_without_content_length_still_succeeds(self):
+        folder = Path(tempfile.mkdtemp())
+        v, _ = self.vault(
+            [ok({"download_url": "https://dl.example/f"})],
+            [FakeDownloadResp([b"abcd"], headers={})],
+        )
+        out = v.download("/Rubika-Agent/staging/@rb/123/77/v.mp4", folder)
         self.assertEqual(out.read_bytes(), b"abcd")
 
     def test_delete_calls_deleteMessage(self):

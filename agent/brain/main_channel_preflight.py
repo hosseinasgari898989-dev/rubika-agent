@@ -125,6 +125,8 @@ def verify_main_channel(
     if bot_factory is None:
         try:
             from rubka import Bot
+            from agent.common.rubika_route import install_requests_bridge
+            install_requests_bridge()
         except Exception:
             result["failure_stage"] = "rubka_import_failed"
             return result

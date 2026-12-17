@@ -19,6 +19,9 @@ jobs:
       - name: Require the existing Rubika token secret
         env:
           RUBIKA_BOT_TOKEN: ${{ secrets.RUBIKA_TOKEN }}
+          AGENT_API_BASE_URL: https://rubika-agent.h98609294.workers.dev
+          AGENT_API_TOKEN: ${{ secrets.AGENT_API_TOKEN }}
+          PHONE_RELAY_SECRET: ${{ secrets.PHONE_RELAY_SECRET }}
         run: |
           if [ -z "$RUBIKA_BOT_TOKEN" ]; then
             echo "::error::Repository secret RUBIKA_TOKEN is not set. No media was downloaded or posted."
@@ -91,6 +94,9 @@ jobs:
       - name: Download, validate, then publish one TikTok and one Instagram video
         env:
           RUBIKA_BOT_TOKEN: ${{ secrets.RUBIKA_TOKEN }}
+          AGENT_API_BASE_URL: https://rubika-agent.h98609294.workers.dev
+          AGENT_API_TOKEN: ${{ secrets.AGENT_API_TOKEN }}
+          PHONE_RELAY_SECRET: ${{ secrets.PHONE_RELAY_SECRET }}
           COBALT_API_URL: "http://127.0.0.1:9000/"
           # TikTok sample not present in the previously confirmed successful test-post set.
           TIKTOK_URL: "https://www.tiktok.com/@fame.yt.editx/video/7610592632179297558"

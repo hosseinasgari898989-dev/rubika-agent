@@ -1,7 +1,7 @@
+import { rubikaRoute } from "./rubika_base.js";
 // R1: D1 capacity guard. Once a day (from the Worker cron): purge old LOG rows, measure the database size and
 // warn the owner in the PV at 70% of the limit. Only pure log tables are purged; items, automation_queue, runs and
 // delivery_attempts are history used for dedupe and stats and are never touched. Everything here fails soft.
-const RUBIKA_API = "https://botapi.rubika.ir/v3";
 const DEFAULT_LIMIT_MB = 500;
 const WARN_PERCENT = 70;
 const BATCH = 500;
@@ -59,9 +59,11 @@ async function notifyOwner(env, text) {
     if (!env.RUBIKA_TOKEN) return false;
     const owner = (await env.DB.prepare("SELECT chat_id FROM panel_owner WHERE id = 1").first())?.chat_id;
     if (!owner) return false;
-    const res = await fetch(`${RUBIKA_API}/${env.RUBIKA_TOKEN}/sendMessage`, {
+    const route = await rubikaRoute(env);
+    const headers = { "Content-Type": "application/json", "User-Agent": "rubika-agent-worker/1.0", ...(route.secret ? { "x-relay-secret": route.secret } : {}) };
+    const res = await fetch(`${route.base}/${env.RUBIKA_TOKEN}/sendMessage`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", "User-Agent": "rubika-agent-worker/1.0" },
+      headers,
       body: JSON.stringify({ chat_id: owner, text, disable_notification: false }),
     });
     return res.ok;

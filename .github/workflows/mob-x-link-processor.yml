@@ -147,6 +147,8 @@ jobs:
           MEGA_EMAIL: ${{ secrets.MEGA_EMAIL }}
           MEGA_PASSWORD: ${{ secrets.MEGA_PASSWORD }}
           RUBIKA_TOKEN: ${{ secrets.RUBIKA_TOKEN }}
+          AGENT_API_BASE_URL: https://rubika-agent.h98609294.workers.dev
+          PHONE_RELAY_SECRET: ${{ secrets.PHONE_RELAY_SECRET }}
           RUBIKA_OWNER_CHAT_ID: ${{ secrets.RUBIKA_OWNER_CHAT_ID }}
         run: |
           set -euo pipefail
@@ -200,6 +202,7 @@ jobs:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           RUBIKA_TOKEN: ${{ secrets.RUBIKA_TOKEN }}
+          PHONE_RELAY_SECRET: ${{ secrets.PHONE_RELAY_SECRET }}
           RUBIKA_OWNER_CHAT_ID: ${{ secrets.RUBIKA_OWNER_CHAT_ID }}
           MOB_X_PANEL_LINK_ID: ${{ inputs.panel_link_id }}
           MOB_X_TEST_FORCE_PREVIEW_FAIL: ${{ vars.MOB_X_TEST_FORCE_PREVIEW_FAIL || '' }}
@@ -219,6 +222,7 @@ jobs:
           AGENT_API_BASE_URL: https://rubika-agent.h98609294.workers.dev
           AGENT_API_TOKEN: ${{ secrets.AGENT_API_TOKEN }}
           RUBIKA_TOKEN: ${{ secrets.RUBIKA_TOKEN }}
+          PHONE_RELAY_SECRET: ${{ secrets.PHONE_RELAY_SECRET }}
           RUBIKA_OWNER_CHAT_ID: ${{ secrets.RUBIKA_OWNER_CHAT_ID }}
         run: |
           set -euo pipefail
@@ -389,6 +393,7 @@ jobs:
           AGENT_API_BASE_URL: https://rubika-agent.h98609294.workers.dev
           AGENT_API_TOKEN: ${{ secrets.AGENT_API_TOKEN }}
           RUBIKA_TOKEN: ${{ secrets.RUBIKA_TOKEN }}
+          PHONE_RELAY_SECRET: ${{ secrets.PHONE_RELAY_SECRET }}
           RUBIKA_CHANNEL_GUID: ${{ secrets.RUBIKA_CHANNEL_GUID }}
           RUBIKA_MAIN_CHANNEL_GUID: ${{ secrets.RUBIKA_MAIN_CHANNEL_GUID }}
           RUBIKA_AGENT_MOB_X_NEWS_MAIN_CHANNEL_GATE: ${{ vars.RUBIKA_AGENT_MOB_X_NEWS_MAIN_CHANNEL_GATE || '' }}
@@ -411,6 +416,7 @@ jobs:
           AGENT_API_BASE_URL: https://rubika-agent.h98609294.workers.dev
           AGENT_API_TOKEN: ${{ secrets.AGENT_API_TOKEN }}
           RUBIKA_TOKEN: ${{ secrets.RUBIKA_TOKEN }}
+          PHONE_RELAY_SECRET: ${{ secrets.PHONE_RELAY_SECRET }}
           RUBIKA_OWNER_CHAT_ID: ${{ secrets.RUBIKA_OWNER_CHAT_ID }}
         run: |
           set -euo pipefail

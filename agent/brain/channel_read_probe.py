@@ -78,6 +78,8 @@ def main() -> int:
     if token:
         try:
             from rubka import Bot
+            from agent.common.rubika_route import install_requests_bridge
+            install_requests_bridge()
 
             bot = Bot(token=token, timeout=30, show_progress=False)
             report["bot_identity_ok"] = pf._response_payload(bot.get_me()).get("status") == "OK"

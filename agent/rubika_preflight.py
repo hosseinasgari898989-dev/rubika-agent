@@ -33,6 +33,8 @@ def verify_connection(
     if bot_factory is None:
         try:
             from rubka import Bot
+            from agent.common.rubika_route import install_requests_bridge
+            install_requests_bridge()
         except ImportError:
             return {"ok": False, "stage": "dependency", "error": "rubka_not_installed"}
         bot_factory = Bot

@@ -1,7 +1,7 @@
 // Worker entry: lets the group-art intake see PV webhook events first and forwards everything else
 // to the unchanged worker in index.js. Any failure here falls back to the normal behaviour.
 import base from "./index.js";
-import { handleArtEvent } from "./art_intake.js";
+import { handleArtEvent, handleArtBody } from "./art_intake.js";
 import { handleArtApi } from "./art_api.js";
 import { handleDlApi } from "./dl_api.js";
 import { handleBackupApi } from "./backup_api.js";
@@ -10,6 +10,8 @@ import { runD1Guard } from "./d1_guard.js";
 import { expirePendingQuestions, runDlLinkCleanupDispatch } from "./dl_cron.js";
 import { settleStuckSending } from "./dl_intake.js";
 import { cleanupCaches } from "./cache_cleanup.js";
+import { handleBridgeIn } from "./bridge_api.js";
+import { processBridgeUpdate } from "./owner_panel.js";
 
 export default {
   async fetch(request, env, ctx) {
@@ -30,6 +32,14 @@ export default {
       if (pathname.startsWith("/api/art/")) {
         const apiResponse = await handleArtApi(request, env);
         if (apiResponse) return apiResponse;
+      }
+      if (pathname === "/bridge/in") {
+        const origin = new URL(request.url).origin;
+        return await handleBridgeIn(request.clone(), env, ctx, async (update) => {
+          let consumed = false;
+          try { consumed = await handleArtBody(env, ctx, update); } catch { consumed = false; }
+          if (!consumed) await processBridgeUpdate(env, (r) => base.fetch(r, env, ctx), origin, update);
+        });
       }
       if (request.method === "POST" && pathname.startsWith("/panel/hook/")) {
         if (await handleArtEvent(env, ctx, request)) {

@@ -6,9 +6,9 @@ import { handleArtGroup, memberByGuid, membersText } from "./art_group.js";
 import { sendIdCard, sendIdList } from "./art_ids.js";
 import { handleDlGroup, parseDlOwnerCommand, runDlOwnerCommand } from "./dl_intake.js";
 import { handleSongGroup, parseSongOwnerCommand, runSongOwnerCommand } from "./song_intake.js";
+import { rubikaRoute } from "./rubika_base.js";
 import { MAX_QUOTA, clampQuota, durationLabel, extractFile, isImageFile, memberLabel, parseOwnerCommand } from "./art_logic.js";
 
-const RUBIKA_API = "https://botapi.rubika.ir/v3";
 const MAX_PENDING = 3;
 const DAILY_CAP = 5;
 const MIN_GAP_MS = 15000;
@@ -57,8 +57,10 @@ export async function ensureTables(env) {
 // Never throws: returns { ok, data }.
 async function rb(env, method, payload) {
   try {
-    const res = await fetch(RUBIKA_API + "/" + env.RUBIKA_TOKEN + "/" + method, {
-      method: "POST", headers: { "content-type": "application/json" },
+    const route = await rubikaRoute(env);
+    const headers = { "content-type": "application/json", ...(route.secret ? { "x-relay-secret": route.secret } : {}) };
+    const res = await fetch(route.base + "/" + env.RUBIKA_TOKEN + "/" + method, {
+      method: "POST", headers,
       body: JSON.stringify(payload), signal: AbortSignal.timeout(10000),
     });
     const data = await res.json().catch(() => null);
@@ -330,6 +332,12 @@ export async function handleArtEvent(env, ctx, request) {
   if (!safeEqual(match[1], expected)) return false;
   let body;
   try { body = await request.clone().json(); } catch { return false; }
+  return handleArtBody(env, ctx, body);
+}
+
+// Shared by the webhook path and the phone bridge (/bridge/in).
+export async function handleArtBody(env, ctx, body) {
+  if (env.RUBIKA_ART_INTAKE === "off" || !env.DB || !env.RUBIKA_TOKEN) return false;
   const ev = normalize(body);
   if (!ev || ev.botAuthored) return false;
   if (!isPrivateChat(ev)) return (await handleSongGroup(env, ctx, ev, extractFile(body))) || (await handleDlGroup(env, ctx, ev)) || handleArtGroup(env, ctx, ev);

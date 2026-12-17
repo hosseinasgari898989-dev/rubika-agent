@@ -32,6 +32,9 @@ PAGES = [
     ("d1", "دیتابیس"),
     ("soon", "به‌زودی"),
     ("set", "اتصال"),
+    ("bridgeBot", "فعال‌سازی ربات"),
+    ("bridgeRoute", "مسیر ارتباط"),
+    ("bridgeHelp", "راهنمای قطعی IP"),
     ("unsent", "ارسال‌نشده‌ها"),
     ("tkaccounts", "حساب‌های TikTok"),
     ("tiktok-unsent", "تیک‌تاک - ارسال‌نشده"),
@@ -54,10 +57,36 @@ MOB_REVIEW_ACTIONS: list[dict] = []
 TIKTOK_DELETE_BODIES: list[dict] = []
 TIKTOK_REVIEW_BODIES: list[dict] = []
 MOB_NO_CAPTION = "**ماب انترتینمنت در پیج خود پستی منتشر کرد.**"
+BRIDGE_CONFIG_BODIES: list[dict] = []
+BRIDGE_STATE: dict = {
+    "bridge_on": True,
+    "relay_secret_set": False,
+    "bridge_url": "https://phone-123.trycloudflare.com",
+    "phone_last_seen": "2020-01-01T00:00:00.000Z",
+    "bot_kind": "api",
+    "last_ok": NOW,
+    "last_error": None,
+}
 
 
 def fixture_api(path: str, method: str, body: dict) -> dict:
     """Deterministic mock responses matching the console's API contracts."""
+    if path == "/api/bridge/status":
+        return {"ok": True, **BRIDGE_STATE}
+    if path == "/api/bridge/config" and method == "POST":
+        BRIDGE_CONFIG_BODIES.append(dict(body))
+        for key in ("on", "url", "bot_kind"):
+            if key in body:
+                target = {"on": "bridge_on", "url": "bridge_url", "bot_kind": "bot_kind"}[key]
+                BRIDGE_STATE[target] = body[key]
+        return {
+            "ok": True,
+            "bridge_on": BRIDGE_STATE["bridge_on"],
+            "bridge_url": BRIDGE_STATE["bridge_url"],
+            "bot_kind": BRIDGE_STATE["bot_kind"],
+        }
+    if path == "/api/bridge/test" and method == "POST":
+        return {"ok": True, "status": 200, "ms": 17}
     if path == "/api/status":
         return {
             "ok": True,
@@ -335,6 +364,8 @@ def main() -> int:
     MOB_REVIEW_ACTIONS = []
     TIKTOK_DELETE_BODIES = []
     TIKTOK_REVIEW_BODIES = []
+    BRIDGE_CONFIG_BODIES.clear()
+    BRIDGE_STATE.update({"bridge_on": True, "relay_secret_set": False, "bridge_url": "https://phone-123.trycloudflare.com", "phone_last_seen": "2020-01-01T00:00:00.000Z", "bot_kind": "api", "last_ok": NOW, "last_error": None})
     MOB_REVIEW_JOBS = {
         "fixture-mob-ready": {
             "type": "mob_x_link", "status": "ready_for_review", "progress": 100,
@@ -361,6 +392,18 @@ def main() -> int:
         if req.method == "OPTIONS":
             route.fulfill(status=204, headers=CORS, body="")
             return
+        if parts.path.startswith("/api/bridge/"):
+            owner_mutation = req.method == "POST" and parts.path in (
+                "/api/bridge/config", "/api/bridge/test",
+            )
+            expected = "Bearer playwright-owner-fixture-only" if owner_mutation else "Bearer playwright-fixture-only"
+            if req.headers.get("authorization") != expected:
+                failures.append(f"wrong bearer for {req.method} {parts.path}")
+                route.fulfill(
+                    status=403, content_type="application/json", headers=CORS,
+                    body=json.dumps({"ok": False, "error": "wrong_fixture_bearer"}),
+                )
+                return
         if parts.path.startswith("/api/console/"):
             runner_posts = {
                 "/api/console/mob-x/claim", "/api/console/mob-x/publish-claim",
@@ -488,6 +531,21 @@ def main() -> int:
                         failures.append(f"{page_id}: page rendered empty content")
                     if "⚠ خطا" in page.locator("#view").inner_text():
                         failures.append(f"{page_id}: page rendered the console error panel")
+                    if page_id == "bridgeBot":
+                        if page.locator('#view #bridge_bot_kind option[value="api"]').count() != 1:
+                            failures.append("bridgeBot: Bot API option is missing")
+                        if page.locator('#view #bridge_bot_kind option[value="self"]:disabled').count() != 1:
+                            failures.append("bridgeBot: SelfBot must be visible but disabled")
+                    if page_id == "bridgeRoute":
+                        if "بیش از ۱۰ دقیقه" not in text:
+                            failures.append("bridgeRoute: stale-phone warning is missing when bridge is on and phone_last_seen is old")
+                        if "PHONE_RELAY_SECRET" not in text:
+                            failures.append("bridgeRoute: missing-secret warning is missing when bridge is on and relay_secret_set is false")
+                        if page.locator('#view #bridge_url').count() != 1:
+                            failures.append("bridgeRoute: tunnel URL input is missing")
+                    if page_id == "bridgeHelp":
+                        if "agent/relay/README_FA.md" not in text or "۳۰۰ مگابایت" not in text or "دو برابر" not in text or "PR بعدی" in text or "هنوز پیاده‌سازی نشده" in text:
+                            failures.append("bridgeHelp: daily cap or doubled data-use warning is missing")
                     if page_id == "soon":
                         legacy_link = page.locator('#view a[href="legacy.html"]')
                         if legacy_link.count() != 1 or legacy_link.inner_text().strip() != "نسخهٔ قدیمی کنسول (legacy)":
@@ -535,6 +593,9 @@ def main() -> int:
                 ("tkaccounts", "حساب‌های TikTok"),
                 ("tiktok-unsent", "تیک‌تاک - ارسال‌نشده"),
                 ("tiktok-owner-review", "بازبینی مالک تیک‌تاک"),
+                ("bridgeBot", "فعال‌سازی ربات"),
+                ("bridgeRoute", "مسیر ارتباط"),
+                ("bridgeHelp", "راهنمای قطعی IP"),
             ]
             for viewport in ({"width": 390, "height": 844}, {"width": 1280, "height": 800}):
                 page.set_viewport_size(viewport)
@@ -594,6 +655,27 @@ def main() -> int:
                                     failures.append(f"mobile unsent: .btn.sm control {i} is shorter than 40 CSS pixels")
                     except Exception as exc:
                         failures.append(f"direct {route_id} at {viewport['width']} failed: {exc}")
+
+            # Bridge controls use the read token for status and the owner token for config/test.
+            active_page[0] = "bridge-controls"
+            page.locator('#nav button[data-id="bridgeRoute"]').click()
+            page.wait_for_selector("#bridge_url", timeout=5000)
+            page.locator("#bridge_url").fill("https://phone-123.trycloudflare.com")
+            click_action(page, '#view button[data-a="bridgeSave"]', "save bridge URL")
+            if not BRIDGE_CONFIG_BODIES or BRIDGE_CONFIG_BODIES[-1].get("url") != "https://phone-123.trycloudflare.com":
+                failures.append("bridge: save did not persist the entered tunnel URL")
+            if BRIDGE_CONFIG_BODIES[-1].get("bot_kind") != "api":
+                failures.append("bridge: config did not keep bot_kind=api")
+            click_action(page, '#view button[data-a="bridgeTest"]', "test phone bridge")
+            if "POST /api/bridge/test" not in mocked_requests:
+                failures.append("bridge: connection test did not call /api/bridge/test")
+            click_action(page, '#view button[data-a="bridgeDirect"]', "return to direct route")
+            if BRIDGE_STATE["bridge_on"] is not False:
+                failures.append("bridge: one-click direct action did not turn the bridge off")
+            if not BRIDGE_CONFIG_BODIES or BRIDGE_CONFIG_BODIES[-1].get("on") is not False:
+                failures.append("bridge: direct action did not POST on=false")
+            if "POST /api/bridge/config" not in mocked_requests:
+                failures.append("bridge: configuration did not call /api/bridge/config")
 
             page.set_viewport_size({"width": 1280, "height": 800})
 
