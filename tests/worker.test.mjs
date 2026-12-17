@@ -92,6 +92,7 @@ const panelModuleUrl = dataModuleUrl(panelSource);
 const bridgeApiSource = fs.readFileSync(path.join(root, "src/bridge_api.js"), "utf8")
   .replace('from "./rubika_base.js";', 'from "' + rubikaBaseModuleUrl + '";');
 const bridgeApiModuleUrl = dataModuleUrl(bridgeApiSource);
+const selfbotProbeModuleUrl = dataModuleUrl(fs.readFileSync(path.join(root, "src/selfbot_probe.js"), "utf8"));
 const importedPanel = await import(panelModuleUrl);
 const botPower = await import(botPowerModuleUrl);
 const screens = await import(screensModuleUrl);
@@ -108,6 +109,8 @@ const originalSource = fs.readFileSync(path.join(root, "src/index.js"), "utf8");
 const workerImport = 'import { dispatchMobXWorkflow, handleOwnerPanel, processBridgeUpdate } from "./owner_panel.js";';
 const bridgeApiImport = 'import { handleBridgeApi, handleBridgeIn } from "./bridge_api.js";';
 const cronImport = 'import { getLastWorkflowCronResult, runWorkflowCron } from "./workflow_cron.js";';
+const selfbotProbeImport = 'import { probeSelfbot } from "./selfbot_probe.js";';
+assert.ok(originalSource.includes(selfbotProbeImport), "Worker must import the selfbot probe");
 const consoleApiImport = 'import { handleConsoleApi, corsPreflight, withCors } from "./console_api.js";';
 const consoleOwnerReviewImport = 'import { handleTikTokOwnerReviewApi } from "./console_tiktok.js";';
 const publishingControlImport = 'import { getPublishingControl, publishingControlReasonFa, startPublishingControlChallenge, confirmPublishingControl } from "./publishing_control.js";';
@@ -123,6 +126,7 @@ const source = originalSource
   .replace(workerImport, `const { dispatchMobXWorkflow, handleOwnerPanel, processBridgeUpdate } = await import("${panelModuleUrl}");`)
   .replace(bridgeApiImport, `const { handleBridgeApi, handleBridgeIn } = await import("${bridgeApiModuleUrl}");`)
   .replace(cronImport, `const { getLastWorkflowCronResult, runWorkflowCron } = await import("${cronModuleUrlForWorker}");`)
+  .replace(selfbotProbeImport, `const { probeSelfbot } = await import("${selfbotProbeModuleUrl}");`)
   .replace(consoleApiImport, `const { handleConsoleApi, corsPreflight, withCors } = await import("${consoleApiModuleUrl}");`)
   .replace(consoleOwnerReviewImport, `const { handleTikTokOwnerReviewApi } = await import("${consoleTikTokModuleUrl}");`)
   .replace(publishingControlImport, `const { getPublishingControl, publishingControlReasonFa, startPublishingControlChallenge, confirmPublishingControl } = await import("${publishingControlModuleUrl}");`);
