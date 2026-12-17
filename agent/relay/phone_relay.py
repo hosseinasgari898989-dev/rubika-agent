@@ -304,7 +304,7 @@ class Handler(BaseHTTPRequestHandler):
             if is_timeout(error):
                 return self._json(504, {"ok": False, "error": "upstream_timeout"})
             return self._json(502, {"ok": False, "error": "upstream_unreachable"})
-        received = 0
+        usage.add(sent)  # counted before the client can see the answer
         chunked = upstream.length is None
         try:
             if chunked:
@@ -321,7 +321,7 @@ class Handler(BaseHTTPRequestHandler):
                 chunk = upstream.read(CHUNK)
                 if not chunk:
                     break
-                received += len(chunk)
+                usage.add(len(chunk))
                 if chunked:
                     self.wfile.write(("%x\r\n" % len(chunk)).encode("ascii") + chunk + b"\r\n")
                 else:
@@ -332,7 +332,6 @@ class Handler(BaseHTTPRequestHandler):
             pass  # no final chunk / short body: the client sees an incomplete response and must treat it as failed
         finally:
             upstream.close()
-            usage.add(sent + received)
 
 
 def http_json(
@@ -398,7 +397,10 @@ class Poller:
 
     def _heartbeat(self) -> None:
         status, body = http_json(self.fetch, "POST", self.cfg["worker_url"] + "/api/bridge/heartbeat", self.secret_header, {}, 15)
-        self.bridge_on = bool(status == 200 and isinstance(body, dict) and body.get("bridge_on") is True)
+        if status == 200 and isinstance(body, dict) and isinstance(body.get("bridge_on"), bool):
+            self.bridge_on = body["bridge_on"]
+        elif status == 401:
+            self.bridge_on = False
         self.last_heartbeat = self.clock()
 
     def _drain_history(self) -> bool:
