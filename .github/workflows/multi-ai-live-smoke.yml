@@ -25,7 +25,7 @@ jobs:
       OPENROUTER_MODEL: openrouter/free
     steps:
       - name: Check out source without persisting credentials
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
 
