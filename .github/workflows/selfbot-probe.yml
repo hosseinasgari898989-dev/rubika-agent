@@ -1,0 +1,40 @@
+name: Selfbot probe
+on:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Probe from GitHub Actions
+        run: |
+          python3 - <<'PY'
+          import json, urllib.request, urllib.error
+          from urllib.parse import urlparse
+          def call(url, data=None):
+              req = urllib.request.Request(url, data=data, headers={"content-type": "application/json"})
+              try:
+                  with urllib.request.urlopen(req, timeout=15) as r:
+                      return r.status, r.read()
+              except urllib.error.HTTPError as e:
+                  return e.code, b""
+          try:
+              status, body = call("https://getdcmess.iranlms.ir/")
+              print("dc status", status)
+              info = json.loads(body)["data"]
+              api = info["API"][str(info["default_api"])]
+              host = urlparse(api).hostname or ""
+              if urlparse(api).scheme == "https" and host.endswith((".iranlms.ir", ".rubika.ir")):
+                  print("api", host, "status", call(api, b"{}")[0])
+              else:
+                  print("unexpected api host")
+          except Exception as e:
+              print("failed:", type(e).__name__)
+          PY
+      - name: Probe from Cloudflare Worker
+        if: always()
+        env:
+          AGENT_API_TOKEN: ${{ secrets.AGENT_API_TOKEN }}
+        run: |
+          curl -sS --max-time 40 -H "Authorization: Bearer $AGENT_API_TOKEN" https://rubika-agent.h98609294.workers.dev/api/brain/selfbot/probe
