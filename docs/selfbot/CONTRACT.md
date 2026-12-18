@@ -1,12 +1,12 @@
 # SelfBot contract (design only, no code yet)
 
-Status: draft approved by the owner on 2026-12-18. If this file disagrees with live main or CENTER/CURRENT.md, live main wins.
+Status: draft. The owner approved the outline on 2026-12-18 in the builder conversation (owner report, not recorded elsewhere). If this file disagrees with live main or CENTER/CURRENT.md, live main wins.
 
 ## 1. Scope
 - SelfBot = a USER account driven by the maxrubika library, class Messenger. It is a BACKUP of the main Bot API bot, switched on by the owner in the web console ("Activate bot": bot_kind api | self). Default stays api.
-- v1 runs on the owner's phone (Termux, Iran IP) next to the phone bridge. A direct no-phone mode is built later and cannot be live-tested until Rubika accepts foreign IPs (probe PR #336: Actions and Worker cannot reach getdcmess.iranlms.ir).
+- v1 runs on the owner's phone (Termux, Iran IP) next to the phone bridge. A direct no-phone mode is built later and cannot be live-tested until Rubika accepts foreign IPs (probe PR #336, run 50185916359: GitHub Actions and the Worker could not reach getdcmess.iranlms.ir; source: CENTER/CURRENT.md entry of 2026-12-18).
 - The account is a dedicated SPARE account, not the owner's main account. The account must be a member of the main group.
-- The session (string session or session file) is a full-access secret: only inside Termux (file permission 600), never in chat, repo, logs, workflow files or screenshots.
+- The session (string session or session file) is a full-access secret: never in chat, repo, logs or screenshots. v1 keeps it only inside Termux (file permission 600). A future Actions mode would use a GitHub Secret only, with a separate owner approval.
 
 ## 2. Verified facts about maxrubika 1.22.1 (read from the source ZIP)
 - Messenger.get_updates() opens a WebSocket, sends a handShake with the auth, and dispatches every update with asyncio.create_task: no ordering guarantee, no offset, no replay. Messages that arrive while the process is stopped may be lost: TEST it, do not assume.
@@ -18,6 +18,9 @@ Status: draft approved by the owner on 2026-12-18. If this file disagrees with l
 
 ## 3. Inbound (SelfBot to Worker)
 - The SelfBot converts each received message to the same NewMessage shape that normalize() in src/owner_panel.js already accepts and POSTs it to the existing secret-protected Worker route /bridge/in. Dedup reuses the existing firstSeen keys in panel_events, so a double delivery is harmless.
+- Route facts (checked against main by the reviewer): /bridge/in lives in src/worker_entry.js and requires the header x-relay-secret (the same PHONE_RELAY_SECRET, at least 32 characters). Without bridge_on=true and a valid bridge_url it answers 403 bridge_off. So SelfBot inbound v1 works only while the Bridge is ON. Any separate gate for bot_kind=self must be proposed in S1 and approved by the owner.
+- Required fields from the adapter: chat_id, chat_type (needed so private chats are recognised: isPrivateChat treats only ids starting with b0 or an explicit chat_type as private, and SelfBot chat ids start with u0), sender_id, message_id, reply_to_message_id and time. The adapter must NEVER set is_me, is_self or sender_type=bot on an incoming message, because such events are ignored.
+- Dedup limit: firstSeen only stops a repeated delivery of the SAME update from the same source. The same message seen by the Bot API path and by the SelfBot may carry different ids and could be processed twice (unverified). The "one owner per chat" rule below is what prevents double answers.
 - On start, ignore everything older than the process start time (no history replay).
 - GUID mapping (user guid vs bot ids for owner, group, members) is UNKNOWN: test with a read-only probe first. Never change owner, group id, gates or wrangler.jsonc without explicit owner permission.
 - One owner per chat: while bot_kind=self the Bot API path must not answer the same chats, and the reverse. Both answering the same message is a bug.
@@ -32,7 +35,7 @@ Status: draft approved by the owner on 2026-12-18. If this file disagrees with l
 ## 5. Features in v1
 - Group main: commands "/ <link>" and "// <link>" and the numbered quality questions; owner PV commands.
 - No inline (glass) buttons: every menu is a text list with numbered replies. The existing dl_pending text replies are reused.
-- Files: v1 sends TEXT and MEGA links only. File upload by the SelfBot comes later, after a real upload test; any new limit goes into LIMITS.md in the same PR.
+- Files: v1 sends TEXT and MEGA links only. File upload by the SelfBot comes later, after a real upload test; any new limit goes into LIMITS.md in the same PR. For bot_kind=self the downloader workflow cannot send files itself (the Python sendFile path in Actions uses the Bot API, not the SelfBot session), so in v1 the downloader sends only the MEGA link text through the outbox, or stays off. The exact choice is made in S2/S4 with the owner.
 
 ## 6. Safety
 - Low rate (at most 1 message per second per chat, with backoff), no spam, no bulk actions, because automating a user account can be restricted by Rubika.
