@@ -546,6 +546,8 @@ def main() -> int:
                     if page_id == "bridgeHelp":
                         if "agent/relay/README_FA.md" not in text or "۳۰۰ مگابایت" not in text or "دو برابر" not in text or "PR بعدی" in text or "هنوز پیاده‌سازی نشده" in text:
                             failures.append("bridgeHelp: daily cap or doubled data-use warning is missing")
+                        if page.locator('#view button[data-a="copy"]').count() < 1 or "start_relay.sh" not in text:
+                            failures.append("bridgeHelp: start command or copy button is missing")
                     if page_id == "soon":
                         legacy_link = page.locator('#view a[href="legacy.html"]')
                         if legacy_link.count() != 1 or legacy_link.inner_text().strip() != "نسخهٔ قدیمی کنسول (legacy)":

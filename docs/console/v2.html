@@ -614,8 +614,10 @@ A.bridgeTest = async () => {
   R.go('bridgeRoute');
 };
 
+const BRIDGE_START_CMD = 'curl -fsSLo start_relay.sh https://raw.githubusercontent.com/hosseinasgari898989-dev/rubika-agent/main/agent/relay/start_relay.sh && bash start_relay.sh';
 V.bridgeHelp = async () => card('راهنمای قطعی IP',
   '<div class="s">این مسیر وقتی به کار می‌آید که روبیکا اتصال از IP خارجی را مسدود کند.</div>' +
+  '<div class="card" style="margin-top:12px"><b>فرمان روشن‌کردن پل (Termux)</b><div class="s" style="margin-top:8px"><code>' + E(BRIDGE_START_CMD) + '</code></div><div class="row" style="margin-top:10px"><button class="btn" data-a="copy" data-v="' + E(BRIDGE_START_CMD) + '">کپی فرمان</button></div><div class="s" style="margin-top:8px">در Termux بچسبان و Enter بزن. بار اول رمز پل و توکن ربات را می‌پرسد و فقط روی گوشی ذخیره می‌کند. اگر VPN روشن است، Termux را از VPN جدا کن.</div></div>' +
   '<ol style="padding-right:22px;margin-top:12px">' +
     '<li>در Termux فرمان یک‌خطی فایل agent/relay/README_FA.md را اجرا کن؛ PHONE_RELAY_SECRET را هم در GitHub Secrets و هم در Cloudflare بگذار؛ لینک trycloudflare را اینجا بچسبان و بعد Bridge را روشن کن.</li>' +
     '<li>صبر کن تا لینک بزرگ <code>https://…trycloudflare.com</code> چاپ شود.</li>' +
