@@ -2754,12 +2754,19 @@ async function requestPanelHookWithWorker(workerInstance, state, method, secret,
       const secret = await panel.hookSecret(state);
       const callsBefore = calls.length;
       state.DB.resetQueryCount();
-      const response = await postPanelUpdate(state, {
-        update: { type: "NewMessage", chat_id: "b0actualowner", new_message: {
-          message_id: panelMid, chat_id: "b0actualowner", text: "",
-          aux_data: { button_id: button },
-        } },
-      }, secret);
+      const originalRandom = Math.random;
+      Math.random = () => 0.99; // keep the 5% panel_events cleanup in firstSeen out of this count
+      let response;
+      try {
+        response = await postPanelUpdate(state, {
+          update: { type: "NewMessage", chat_id: "b0actualowner", new_message: {
+            message_id: panelMid, chat_id: "b0actualowner", text: "",
+            aux_data: { button_id: button },
+          } },
+        }, secret);
+      } finally {
+        Math.random = originalRandom;
+      }
       assert.equal(response.status, 200, button + " click hook should be accepted");
       if (button === "p_ai") {
         const finalTextEdit = calls.slice(callsBefore).filter(call => call.method === "editMessageText").at(-1);
@@ -2788,6 +2795,35 @@ async function requestPanelHookWithWorker(workerInstance, state, method, secret,
         phaseOne[button] + " -> " + after[button]);
     }
     console.log("OWNER_PANEL_CLICK_D1_QUERY_COUNTS=" + JSON.stringify({ before: phaseOne, after }));
+  });
+}
+
+// Guard for the pinned randomness above: the 5% panel_events cleanup in firstSeen must still exist.
+{
+  await withMockRubikaFetch(async () => {
+    const cleanupStatements = async (random, messageId) => {
+      const state = panelEnv();
+      state.DB.ownerChat = "b0actualowner";
+      state.DB.state.set("panel_mid", messageId);
+      const secret = await panel.hookSecret(state);
+      const originalRandom = Math.random;
+      Math.random = () => random;
+      try {
+        await postPanelUpdate(state, {
+          update: { type: "NewMessage", chat_id: "b0actualowner", new_message: {
+            message_id: messageId, chat_id: "b0actualowner", text: "",
+            aux_data: { button_id: "p_status" },
+          } },
+        }, secret);
+      } finally {
+        Math.random = originalRandom;
+      }
+      return state.DB.d1QueryLog.filter(sql => sql.includes("DELETE FROM panel_events"));
+    };
+    assert.equal((await cleanupStatements(0.99, "cleanup-guard-high")).length, 0,
+      "panel_events cleanup must not run when the random draw is high");
+    assert.ok((await cleanupStatements(0, "cleanup-guard-low")).length >= 1,
+      "panel_events cleanup in firstSeen must still exist and run on a low random draw");
   });
 }
 
