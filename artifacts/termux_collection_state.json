@@ -1,7 +1,7 @@
 {
   "candidate_pool_count": 77,
   "candidate_pool_size": 77,
-  "completed_at": "2026-12-19T16:03:25+00:00",
+  "completed_at": "2026-12-19T16:48:04+00:00",
   "discovered_candidate_count": 96,
   "duplicate_count": 0,
   "duplicate_within_report_count": 0,
@@ -43,21 +43,21 @@
     "sent": 193,
     "sent_today": 0,
     "skipped": 52,
-    "uncertain": 26,
+    "uncertain": 27,
     "usage_day": "2026-12-19"
   },
   "queue_status": "enqueued",
   "received_count": 1,
-  "report_generated_at": "2026-12-19T16:03:17.011163+00:00",
+  "report_generated_at": "2026-12-19T16:47:53.343519+00:00",
   "schema_version": 1,
   "selected_external_ids": [
-    "7721041954905099528"
+    "7721055678776839445"
   ],
   "selected_source_distribution": {
-    "fluxx841": 1
+    "menezxl9": 1
   },
   "selected_urls": [
-    "https://www.tiktok.com/@fluxx841/video/7721041954905099528"
+    "https://www.tiktok.com/@menezxl9/video/7721055678776839445"
   ],
   "skipped_existing_count": 76
 }
