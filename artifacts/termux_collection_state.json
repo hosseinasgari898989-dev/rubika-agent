@@ -1,7 +1,7 @@
 {
   "candidate_pool_count": 77,
   "candidate_pool_size": 77,
-  "completed_at": "2026-12-20T02:03:39+00:00",
+  "completed_at": "2026-12-20T02:37:28+00:00",
   "discovered_candidate_count": 96,
   "duplicate_count": 0,
   "duplicate_within_report_count": 0,
@@ -33,25 +33,31 @@
     "smyxae": 6
   },
   "filter_rejected_count": 19,
-  "inserted_count": 0,
+  "inserted_count": 1,
   "invalid_count": 0,
   "mode": "metadata_only_no_download_no_publish",
   "queue_counts": {
     "failed": 22,
     "processing": 0,
-    "queued": 0,
+    "queued": 1,
     "sent": 193,
     "sent_today": 0,
     "skipped": 52,
     "uncertain": 31,
     "usage_day": "2026-12-20"
   },
-  "queue_status": "no_new_candidates",
-  "received_count": 0,
-  "report_generated_at": "2026-12-20T02:03:25.387217+00:00",
+  "queue_status": "enqueued",
+  "received_count": 1,
+  "report_generated_at": "2026-12-20T02:37:18.331206+00:00",
   "schema_version": 1,
-  "selected_external_ids": [],
-  "selected_source_distribution": {},
-  "selected_urls": [],
-  "skipped_existing_count": 77
+  "selected_external_ids": [
+    "7721203992835165460"
+  ],
+  "selected_source_distribution": {
+    "pr0to7": 1
+  },
+  "selected_urls": [
+    "https://www.tiktok.com/@pr0to7/video/7721203992835165460"
+  ],
+  "skipped_existing_count": 76
 }
