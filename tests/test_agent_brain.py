@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from agent.brain.delivery import deliver_with_retry
-from agent.brain.e2e_from_report import _select_candidates, _tiktok_publish_checks_pass
+from agent.brain.e2e_from_report import _release_ledger_entry, _select_candidates, _tiktok_publish_checks_pass
 from agent.brain.inspector import inspect_media, sha256_file
 from agent.brain.models import Candidate, InspectionResult
 from agent.brain.normalizer import NormalizeError, normalize_video_square_1080
@@ -598,6 +598,40 @@ class E2ECandidateSelectionTests(unittest.TestCase):
             )
         self.assertEqual([candidate.external_id for candidate in selected], ["7616247520657771797"])
 
+
+
+
+class OwnerReleaseLedgerTests(unittest.TestCase):
+    def _report(self, folder, item_id, owner_release):
+        path = Path(folder) / "report.json"
+        path.write_text(json.dumps({
+            "queue_context": {"id": item_id, "owner_release": owner_release},
+        }), encoding="utf-8")
+        return path
+
+    def test_explicit_owner_release_unlocks_uncertain_and_sending_rows(self):
+        for status in ("uncertain", "sending"):
+            with self.subTest(status=status), tempfile.TemporaryDirectory() as folder:
+                item_id = "tiktok:owner-release-" + status
+                items = {item_id: {"status": status}}
+                report_path = self._report(folder, item_id, True)
+                self.assertTrue(_release_ledger_entry(report_path, items))
+                self.assertEqual(items[item_id]["status"], "ready")
+
+    def test_without_explicit_owner_release_or_for_sent_rows_nothing_is_unlocked(self):
+        with tempfile.TemporaryDirectory() as folder:
+            item_id = "tiktok:owner-release-no-confirmation"
+            items = {item_id: {"status": "uncertain"}}
+            report_path = self._report(folder, item_id, False)
+            self.assertFalse(_release_ledger_entry(report_path, items))
+            self.assertEqual(items[item_id]["status"], "uncertain")
+
+        with tempfile.TemporaryDirectory() as folder:
+            item_id = "tiktok:owner-release-already-sent"
+            items = {item_id: {"status": "sent"}}
+            report_path = self._report(folder, item_id, True)
+            self.assertFalse(_release_ledger_entry(report_path, items))
+            self.assertEqual(items[item_id]["status"], "sent")
 
 if __name__ == "__main__":
     unittest.main()

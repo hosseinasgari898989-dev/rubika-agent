@@ -231,6 +231,21 @@ def _blocking_ledger_ids(items: Any) -> set[str]:
     return ids
 
 
+def _release_ledger_entry(report_path: Path, items: Any) -> bool:
+    """Unlock one uncertain ledger row after the owner confirmed it is not in the channel."""
+    try:
+        context = json.loads(Path(report_path).read_text(encoding="utf-8")).get("queue_context")
+    except (OSError, ValueError, AttributeError):
+        return False
+    if not isinstance(context, Mapping) or context.get("owner_release") is not True:
+        return False
+    entry = items.get(context.get("id")) if isinstance(items, dict) else None
+    if not isinstance(entry, dict) or entry.get("status") not in ("uncertain", "sending"):
+        return False
+    entry["status"] = "ready"
+    return True
+
+
 def _is_reusable_staged_item(candidate: Candidate, item: Any) -> bool:
     """Check ledger metadata before downloading a previous validated MEGA copy."""
     if not isinstance(item, Mapping):
@@ -360,6 +375,8 @@ def _preserve_failed_tiktok_original(
         return {"attempted": False, "reason": "delivery_confirmed"}
     if status not in {"failed", "uncertain"}:
         return {"attempted": False, "reason": "delivery_not_failed"}
+    if str(delivery.get("error") or "").startswith("not_sent_"):
+        return {"attempted": False, "reason": "not_sent_kept_in_queue"}
     if original_path is None:
         return {"attempted": False, "error": "failed_media_original_unavailable"}
 
@@ -420,6 +437,8 @@ def _run_one(
     ledger = MegaLedger(storage)
     initial_state = ledger.load()
     initial_items = initial_state.get("items", {})
+    if _release_ledger_entry(report_path, initial_items):
+        ledger.save(initial_state)
     ledger_ids = _blocking_ledger_ids(initial_items)
     seen = cloud.get_seen_index()
     seen_ids = set(seen.get("ids", set()))

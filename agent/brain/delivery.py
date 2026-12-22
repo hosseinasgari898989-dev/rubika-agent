@@ -13,6 +13,10 @@ _LOGGER = logging.getLogger(__name__)
 _SAFE_KEY_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,40}")
 
 
+class RubikaNotSentError(RuntimeError):
+    """Raised when a failure happened before sendFile was called, so nothing was posted."""
+
+
 def _response_dict(value: Any) -> dict[str, Any]:
     if isinstance(value, Mapping):
         return dict(value)
@@ -170,6 +174,17 @@ def deliver_with_retry(
                     "item_id": item_id, "status": "rate_limited",
                     "attempts": attempt, "error": "rubika_rate_limited",
                     "cleanup": "retained",
+                }
+            if isinstance(exc, RubikaNotSentError):
+                cause = exc.__cause__ or exc
+                code = "not_sent_" + type(cause).__name__
+                record_attempt(attempt, "failed", code)
+                if attempt < max_attempts:
+                    sleeper(sleep_seconds)
+                    continue
+                return {
+                    "item_id": item_id, "status": "failed",
+                    "attempts": attempt, "error": code, "cleanup": "retained",
                 }
             code = "transport_" + type(exc).__name__
             record_attempt(attempt, "uncertain", code)

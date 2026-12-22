@@ -517,7 +517,78 @@ export async function handleTikTokOwnerReviewApi(request, env, h, action, method
   }
 }
 
+const RETRY_BATCH_MAX = 20;
+
+async function retryTikTokBatch(env, h, body) {
+  const ids = body?.ids;
+  if (!Array.isArray(ids) || ids.length < 1 || ids.length > RETRY_BATCH_MAX ||
+      !ids.every(id => typeof id === "string" && QUEUE_ID_RE.test(id)) ||
+      new Set(ids).size !== ids.length) {
+    return h.json({ ok: false, error: "invalid_retry_batch" }, 400);
+  }
+  const confirmed = body.confirm_not_in_channel === true;
+  const marks = list => list.map(() => "?").join(",");
+  const found = await env.DB.prepare(
+    "SELECT q.id, q.status, q.last_error_code, i.status AS item_status, i.sent_at, i.rubika_message_id, " +
+    "EXISTS (SELECT 1 FROM delivery_attempts da WHERE da.item_id = q.id AND (da.status = 'sent' OR da.rubika_message_id IS NOT NULL)) AS proof, " +
+    "EXISTS (SELECT 1 FROM delivery_attempts da WHERE da.item_id = q.id AND da.status IN ('uncertain','started')) AS unknown " +
+    "FROM automation_queue q LEFT JOIN items i ON i.platform = q.platform AND i.external_id = q.external_id " +
+    "WHERE q.platform = 'tiktok' AND q.id IN (" + marks(ids) + ")"
+  ).bind(...ids).all();
+  const byId = new Map((found?.results || []).map(row => [row.id, row]));
+  const release = [], unknown = [], skipped = [];
+  for (const id of ids) {
+    const row = byId.get(id);
+    if (!row || !["failed", "skipped", "uncertain"].includes(row.status) ||
+        ["owner_rejected", "needs_owner_review"].includes(row.last_error_code)) {
+      skipped.push({ id, reason: "not_retryable" });
+    } else if (row.item_status === "sent" || row.sent_at || row.rubika_message_id || Number(row.proof)) {
+      skipped.push({ id, reason: "already_sent" });
+    } else {
+      const isUnknown = row.status === "uncertain" || Number(row.unknown) === 1 ||
+        ["uncertain", "sending"].includes(row.item_status);
+      if (isUnknown && !confirmed) skipped.push({ id, reason: "needs_confirmation" });
+      else {
+        release.push(id);
+        if (isUnknown) unknown.push(id);
+      }
+    }
+  }
+  if (release.length) {
+    const statements = [
+      env.DB.prepare(
+        "UPDATE automation_queue SET status = 'queued', last_error_code = NULL, " +
+        "metadata_json = json_remove(COALESCE(metadata_json, '{}'), '$.owner_release'), updated_at = " + NOW_SQL +
+        " WHERE platform = 'tiktok' AND status IN ('failed','skipped','uncertain') AND id IN (" + marks(release) + ")"
+      ).bind(...release),
+    ];
+    if (unknown.length) {
+      statements.push(
+        env.DB.prepare(
+          "UPDATE delivery_attempts SET status = 'failed', error_code = 'owner_confirmed_not_posted', finished_at = " + NOW_SQL +
+          " WHERE status IN ('uncertain','started') AND rubika_message_id IS NULL AND item_id IN (" + marks(unknown) + ")"
+        ).bind(...unknown),
+        env.DB.prepare(
+          "UPDATE items SET status = 'ready', last_error_code = NULL WHERE status IN ('uncertain','sending') " +
+          "AND sent_at IS NULL AND rubika_message_id IS NULL AND id IN (" + marks(unknown) + ")"
+        ).bind(...unknown),
+        env.DB.prepare(
+          "UPDATE automation_queue SET metadata_json = json_set(COALESCE(metadata_json, '{}'), '$.owner_release', " + NOW_SQL + ") " +
+          "WHERE platform = 'tiktok' AND id IN (" + marks(unknown) + ")"
+        ).bind(...unknown),
+      );
+    }
+    await env.DB.batch(statements);
+  }
+  return h.json({ ok: true, queued: release, skipped });
+}
+
 export async function handleTikTokConsoleApi(request, env, h, sub, method) {
+  if (method === "POST" && sub === "/tiktok-unsent/retry-batch") {
+    const body = await request.clone().json().catch(() => null);
+    try { return await retryTikTokBatch(env, h, body); }
+    catch { return h.json({ ok: false, error: "console_db_error" }, 503); }
+  }
   if (sub === "/tiktok-owner-review" || sub.startsWith("/tiktok-owner-review/")) {
     const action = sub.slice("/tiktok-owner-review".length);
     return handleTikTokOwnerReviewApi(request, env, h, action, method, { kind: "web" });

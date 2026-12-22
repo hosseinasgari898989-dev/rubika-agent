@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from agent.brain import test_channel
+from agent.brain.delivery import RubikaNotSentError
 
 
 MARKDOWN_SIGNAL = re.compile(r"\*\*.+?\*\*|__(.+?)__|--(.+?)--|~~(.+?)~~|\|\|.+?\|\||`.+?`|^>.+?$", re.MULTILINE | re.DOTALL)
@@ -147,12 +148,16 @@ class RubikaPublisher:
         rubka_type = {"image": "Image", "video": "Video", "audio": "File"}.get(media_type)
         if rubka_type is None:
             raise ValueError("unsupported_media_type")
-        upload_url = get_upload_url(rubka_type)
-        if not isinstance(upload_url, str) or not upload_url.startswith("https://"):
-            raise RuntimeError("rubka_media_upload_url_invalid")
-        file_id = upload_media_file(upload_url, path.name, path)
-        if not isinstance(file_id, str) or not file_id.strip():
-            raise RuntimeError("rubka_media_upload_receipt_missing")
+        try:
+            upload_url = get_upload_url(rubka_type)
+            if not isinstance(upload_url, str) or not upload_url.startswith("https://"):
+                raise RuntimeError("rubka_media_upload_url_invalid")
+            file_id = upload_media_file(upload_url, path.name, path)
+            if not isinstance(file_id, str) or not file_id.strip():
+                raise RuntimeError("rubka_media_upload_receipt_missing")
+        except Exception as exc:
+            # sendFile has not been called yet: nothing was posted.
+            raise RubikaNotSentError(str(exc)) from exc
 
         payload = {
             "chat_id": self.channel_guid,
