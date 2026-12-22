@@ -1,7 +1,7 @@
 {
   "candidate_pool_count": 76,
   "candidate_pool_size": 76,
-  "completed_at": "2026-12-22T15:33:32+00:00",
+  "completed_at": "2026-12-22T16:04:06+00:00",
   "discovered_candidate_count": 96,
   "duplicate_count": 0,
   "duplicate_within_report_count": 0,
@@ -39,28 +39,28 @@
   "queue_counts": {
     "failed": 24,
     "processing": 0,
-    "queued": 2,
+    "queued": 3,
     "sent": 195,
     "sent_today": 0,
     "skipped": 53,
-    "uncertain": 38,
+    "uncertain": 39,
     "usage_day": "2026-12-22"
   },
   "queue_status": "enqueued",
   "received_count": 2,
-  "report_generated_at": "2026-12-22T15:33:20.970791+00:00",
+  "report_generated_at": "2026-12-22T16:03:54.152292+00:00",
   "schema_version": 1,
   "selected_external_ids": [
-    "7722143320151035156",
-    "7722145581128289557"
+    "7722156233100168449",
+    "7722159207927057665"
   ],
   "selected_source_distribution": {
-    "pr0to7": 1,
-    "rickkzn_": 1
+    "menezxl9": 1,
+    "pr0to7": 1
   },
   "selected_urls": [
-    "https://www.tiktok.com/@pr0to7/video/7722143320151035156",
-    "https://www.tiktok.com/@rickkzn_/video/7722145581128289557"
+    "https://www.tiktok.com/@pr0to7/video/7722156233100168449",
+    "https://www.tiktok.com/@menezxl9/video/7722159207927057665"
   ],
   "skipped_existing_count": 74
 }
