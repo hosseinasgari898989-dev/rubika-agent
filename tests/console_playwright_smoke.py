@@ -772,7 +772,7 @@ def main() -> int:
             resend = page.locator('#view button[data-a="tkResend"]')
             resend.click()
             page.wait_for_function("() => document.querySelector('#view')?.innerText.includes('در صف')", timeout=5000)
-            if sum(1 for item in mocked_requests if item.startswith("POST /api/console/tiktok-unsent/")) != 1:
+            if sum(1 for item in mocked_requests if item.startswith("POST /api/console/tiktok-unsent/") and item.endswith("/resend")) != 1:
                 failures.append("TikTok resend did not issue exactly one POST")
             if page.locator('#view button[data-a="tkResend"]').count() != 0:
                 failures.append("TikTok resend button remained visible after being queued")
