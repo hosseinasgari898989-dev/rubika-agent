@@ -1,7 +1,7 @@
 {
   "candidate_pool_count": 75,
   "candidate_pool_size": 75,
-  "completed_at": "2026-12-22T14:48:57+00:00",
+  "completed_at": "2026-12-22T15:03:55+00:00",
   "discovered_candidate_count": 96,
   "duplicate_count": 0,
   "duplicate_within_report_count": 0,
@@ -37,7 +37,7 @@
   "invalid_count": 0,
   "mode": "metadata_only_no_download_no_publish",
   "queue_counts": {
-    "failed": 23,
+    "failed": 24,
     "processing": 0,
     "queued": 1,
     "sent": 195,
@@ -48,16 +48,16 @@
   },
   "queue_status": "enqueued",
   "received_count": 1,
-  "report_generated_at": "2026-12-22T14:48:44.507818+00:00",
+  "report_generated_at": "2026-12-22T15:03:42.373971+00:00",
   "schema_version": 1,
   "selected_external_ids": [
-    "7722137082675727638"
+    "7722142330521701653"
   ],
   "selected_source_distribution": {
-    "kylev.vfx": 1
+    "poppytv_ae": 1
   },
   "selected_urls": [
-    "https://www.tiktok.com/@kylev.vfx/video/7722137082675727638"
+    "https://www.tiktok.com/@poppytv_ae/video/7722142330521701653"
   ],
   "skipped_existing_count": 74
 }
