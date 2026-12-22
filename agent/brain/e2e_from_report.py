@@ -375,6 +375,8 @@ def _preserve_failed_tiktok_original(
         return {"attempted": False, "reason": "delivery_confirmed"}
     if status not in {"failed", "uncertain"}:
         return {"attempted": False, "reason": "delivery_not_failed"}
+    if str(delivery.get("error") or "").startswith("not_sent_"):
+        return {"attempted": False, "reason": "not_sent_kept_in_queue"}
     if original_path is None:
         return {"attempted": False, "error": "failed_media_original_unavailable"}
 

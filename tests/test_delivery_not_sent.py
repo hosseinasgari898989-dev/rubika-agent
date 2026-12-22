@@ -4,6 +4,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from agent.brain import e2e_from_report
+
 from agent.brain.delivery import deliver_with_retry
 from agent.brain.rubika_publisher import RubikaPublisher
 
@@ -58,6 +60,20 @@ class NotSentTests(unittest.TestCase):
         result, _, posts = self.deliver(False)
         self.assertEqual(result["status"], "uncertain")
         self.assertEqual(posts, 1)
+
+
+    def test_not_sent_media_is_not_archived(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(
+            e2e_from_report, "preserve_failed_media"
+        ) as preserve:
+            original = Path(folder) / "v.mp4"
+            original.write_bytes(b"data")
+            result = e2e_from_report._preserve_failed_tiktok_original(
+                object(), object(), original, "tiktok:1", "caption",
+                {"status": "failed", "error": "not_sent_ConnectionError"},
+            )
+        preserve.assert_not_called()
+        self.assertEqual(result["reason"], "not_sent_kept_in_queue")
 
 
 if __name__ == "__main__":

@@ -28,6 +28,7 @@ MAX_QUEUE_OFFSET = 1_000_000  # CloudState API pagination boundary.
 DEFAULT_TIME_BUDGET_SECONDS = 7_200  # 120 min; preserve at least 60 min for the 180 min job's setup/cleanup margin.
 DEFAULT_SEND_DELAY_SECONDS = 3.0
 MAX_SEND_DELAY_SECONDS = 60.0
+MAX_CONSECUTIVE_NOT_SENT = 2
 PLATFORMS = ("tiktok",)
 
 
@@ -432,6 +433,7 @@ def run_daily(
         _record_run_timings(report, cloud, run_started, queue_read_ms)
         return report
 
+    not_sent_streak = 0
     with tempfile.TemporaryDirectory(prefix="rubika-agent-queue-") as folder:
         root = Path(folder)
         for item in candidates:
@@ -538,6 +540,14 @@ def run_daily(
             item_timing["send_ms"] = item_timing.get("rubika_ms", 0.0)
             result_entry["timings"] = _safe_timing_record(item_timing)
 
+            delivery = result.get("delivery") if isinstance(result.get("delivery"), dict) else {}
+            delivery_error = str(delivery.get("error") or "")
+            not_sent_code = (
+                _safe_code(delivery_error)
+                if status == "failed" and delivery_error.startswith("not_sent_") else ""
+            )
+            not_sent_streak = not_sent_streak + 1 if not_sent_code else 0
+
             if status == "sent" and result.get("ok") is True:
                 try:
                     cloud.update_automation_queue_item(queue_id, "sent")
@@ -610,6 +620,31 @@ def run_daily(
                 result_entry["halt_reason"] = "delivery_uncertain_requires_receipt_reconciliation"
                 report["results"].append(result_entry)
                 break
+
+            elif not_sent_code:
+                # sendFile was never called: keep the item queued for a later run.
+                result_entry["reason"] = not_sent_code
+                try:
+                    cloud.update_automation_queue_item(
+                        queue_id, "queued", error_code=not_sent_code
+                    )
+                    result_entry["queue_state"] = "left_queued"
+                except Exception as exc:
+                    report["ok"] = False
+                    report["errors"].append({
+                        "platform": platform, "external_id": external_id,
+                        "error": "not_sent_requeue_" + _safe_code(type(exc).__name__),
+                    })
+                if not_sent_streak >= MAX_CONSECUTIVE_NOT_SENT:
+                    report["ok"] = False
+                    report["stop_reason"] = "rubika_upload_unavailable"
+                    report["errors"].append({
+                        "platform": platform, "external_id": external_id,
+                        "error": "rubika_upload_unavailable",
+                    })
+                    result_entry["halt_reason"] = "rubika_upload_unavailable_stop_run"
+                    report["results"].append(result_entry)
+                    break
 
             elif (
                 platform == "tiktok"

@@ -831,5 +831,46 @@ class QueueWorkerTests(unittest.TestCase):
         self.assertNotIn("private details", json.dumps(report))
 
 
+    def _run_with_outcomes(self, cloud, outcomes):
+        calls = []
+
+        def fake_run_one(*_args, **_kwargs):
+            calls.append(True)
+            return dict(outcomes[len(calls) - 1])
+
+        with (
+            patch.object(queue_worker, "CloudState", return_value=cloud),
+            patch.object(queue_worker, "run_one", side_effect=fake_run_one),
+            patch.object(queue_worker, "_mega_inventory", return_value={"available": False}),
+            patch.object(queue_worker, "send_owner_notification", return_value={"sent": True}),
+            patch.object(queue_worker, "send_tiktok_owner_review_notifications", return_value={"sent": True, "sent_count": 0}),
+        ):
+            report = queue_worker.run_daily(send_delay_seconds=0)
+        return report, len(calls)
+
+    def test_upload_outage_stops_after_two_and_keeps_items_queued(self):
+        cloud = FakeCloud()
+        cloud.items = cloud.items[:5]
+        outage = {"ok": False, "status": "failed",
+                  "delivery": {"status": "failed", "error": "not_sent_ConnectionError"}}
+        report, calls = self._run_with_outcomes(cloud, [outage] * 5)
+        self.assertEqual(calls, 2)
+        self.assertEqual([item["status"] for item in cloud.items], ["queued"] * 5)
+        self.assertEqual(report["failed_count"], 0)
+        self.assertEqual(report["stop_reason"], "rubika_upload_unavailable")
+        self.assertFalse(report["ok"])
+
+    def test_single_not_sent_item_does_not_block_the_queue(self):
+        cloud = FakeCloud()
+        cloud.items = cloud.items[:4]
+        outage = {"ok": False, "status": "failed",
+                  "delivery": {"status": "failed", "error": "not_sent_ConnectionError"}}
+        sent = {"ok": True, "status": "sent", "title": "Sent"}
+        report, calls = self._run_with_outcomes(cloud, [outage, sent, outage, sent])
+        self.assertEqual(calls, 4)
+        self.assertEqual([item["status"] for item in cloud.items], ["queued", "sent", "queued", "sent"])
+        self.assertNotIn("stop_reason", report)
+
+
 if __name__ == "__main__":
     unittest.main()
