@@ -94,9 +94,15 @@ const reasonFa=value=>{
   if(key.startsWith('rubika_rejected_'))return 'روبیکا درخواست ارسال را رد کرد';
   return 'خطا در آماده‌سازی یا ارسال رسانه';
 };
+const picked=new Set();
+const selectable=row=>['failed','skipped','uncertain'].includes(row.queue_status)&&row.item_status!=='sent'&&!row.sent_at&&!row.rubika_message_id;
+const isUnknown=row=>selectable(row)&&(row.queue_status==='uncertain'||['uncertain','sending'].includes(row.item_status)||Number(row.already_sent)===1);
+const pickBox=row=>selectable(row)?'<input type="checkbox" data-a="tkPick" data-id="'+E(row.id)+'" style="width:22px;height:22px">':'';
+
 const sendState=row=>{
-  if(Number(row.already_sent)===1)return '<span class="bd warn">ارسال‌شده / درحال بررسی</span>';
   if(row.queue_status==='queued')return '<span class="bd info">در صف</span>';
+  if(isUnknown(row))return '<span class="bd warn">نامشخص؛ اول کانال را چک کن</span>';
+  if(Number(row.already_sent)===1)return '<span class="bd warn">ارسال‌شده / درحال بررسی</span>';
   if(row.can_resend===1||row.can_resend===true)return '<button class="btn sm" data-a="tkResend" data-id="'+E(row.id)+'">ارسال دوباره</button>';
   return '<span class="s">قابل ارسال مجدد نیست</span>';
 };
@@ -118,8 +124,11 @@ const originalMedia=row=>{
 V['tiktok-unsent']=async()=>{
   const r=await api('/api/console/tiktok-unsent');
   unsentRows=r.items||[];
-  return card('تیک‌تاک - ارسال‌نشده', '<div class="s">فقط موارد TikTok که ارسالشان ناموفق مانده یا به مقصد نرسیده‌اند. ارسال دوباره هر ردیف فقط همان آیتم را به صف موجود برمی‌گرداند؛ مقصد از تنظیم فعلی پردازشگر گرفته می‌شود. نتیجهٔ نامشخص یا ارسال‌شده دوباره صف نمی‌شود.</div>')+
-    card('',tbl([
+  picked.clear();
+  return card('تیک‌تاک - ارسال‌نشده', '<div class="s">فقط موارد TikTok که ارسالشان ناموفق مانده یا به مقصد نرسیده‌اند. ارسال دوباره هر ردیف فقط همان آیتم را به صف موجود برمی‌گرداند؛ مقصد از تنظیم فعلی پردازشگر گرفته می‌شود. برای مورد نامشخص، اول کانال را چک کن و بعد تأیید بده. مورد ارسال‌شده دوباره فرستاده نمی‌شود.</div>')+
+    card('','<div class="row" style="margin-bottom:10px"><button class="btn g sm" data-a="tkAll">انتخاب همه / هیچ</button><button class="btn sm" data-a="tkBatch">ارسال مجدد انتخاب‌شده‌ها</button></div>'+tbl([
+      ['انتخاب',x=>pickBox(x)],
+      ['کپشن',x=>E(String(x.display_caption||x.caption||'').slice(0,80))],
       ['حساب',x=>'<code dir="ltr">@'+E(String(x.account||'').replace(/^@/,''))+'</code>'],
       ['زمان',x=>E(fmt(x.created_at))],
       ['دلیل خطا',x=>E(reasonFa(x.reason))],
@@ -153,6 +162,36 @@ A.tkResend=async el=>{
       toast('ثبت تلاش مجدد ناموفق بود: '+e.message,'bad');
     }
   }finally{inFlight.delete(id)}
+};
+
+A.tkPick=el=>{
+  const id=String(el.dataset.id||'');
+  if(el.checked)picked.add(id);else picked.delete(id);
+};
+A.tkAll=()=>{
+  const boxes=[...document.querySelectorAll('input[data-a="tkPick"]')];
+  const on=boxes.some(b=>!b.checked);
+  boxes.forEach(b=>{b.checked=on;A.tkPick(b)});
+};
+A.tkBatch=async el=>{
+  const rows=unsentRows.filter(x=>picked.has(String(x.id))&&selectable(x));
+  if(!rows.length)return toast('اول حداقل یک ویدیو را انتخاب کن','bad');
+  const unknown=rows.filter(isUnknown).length;
+  if(unknown&&!confirm(unknown+' ویدیو نتیجهٔ نامشخص دارد. اگر در کانال باشند، تکراری می‌شوند. کانال را چک کردم و این‌ها در کانال نیستند.'))return;
+  el.disabled=true;
+  let queued=0,skipped=0;
+  try{
+    for(let i=0;i<rows.length;i+=20){
+      const r=await api('/api/console/tiktok-unsent/retry-batch',{method:'POST',body:{ids:rows.slice(i,i+20).map(x=>String(x.id)),confirm_not_in_channel:unknown>0}});
+      queued+=(r.queued||[]).length;
+      skipped+=(r.skipped||[]).length;
+    }
+    toast(queued+' ویدیو به صف برگشت؛ '+skipped+' مورد رد شد','ok');
+    R.go('tiktok-unsent');
+  }catch(e){
+    el.disabled=false;
+    toast('ثبت ناموفق بود ('+queued+' مورد ثبت شده بود): '+e.message,'bad');
+  }
 };
 
 A.tkPreview=el=>{

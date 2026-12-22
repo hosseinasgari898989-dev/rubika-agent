@@ -55,6 +55,7 @@ CORS = {
 MOB_REVIEW_JOBS: dict[str, dict] = {}
 MOB_REVIEW_ACTIONS: list[dict] = []
 TIKTOK_DELETE_BODIES: list[dict] = []
+TIKTOK_RETRY_BATCH_BODIES: list[dict] = []
 TIKTOK_REVIEW_BODIES: list[dict] = []
 MOB_NO_CAPTION = "**ماب انترتینمنت در پیج خود پستی منتشر کرد.**"
 BRIDGE_CONFIG_BODIES: list[dict] = []
@@ -226,7 +227,15 @@ def fixture_api(path: str, method: str, body: dict) -> dict:
             "reason": "delivery_receipt_missing", "created_at": NOW,
             "status": "stored", "queue_status": "sent", "already_sent": 1, "can_resend": 0,
             "failed_media_id": "fm_" + "b" * 24, "original_share_url": "https://example.com/file/AbCd1234#bad", "failed_media_status": "stored",
+        }, {
+            "id": "tiktok:7616247520657771798", "item_id": "tiktok:7616247520657771798",
+            "account": "fixture", "caption": "Fixture uncertain TikTok video",
+            "reason": "delivery_uncertain", "created_at": NOW,
+            "status": "stored", "queue_status": "uncertain", "item_status": "uncertain",
+            "already_sent": 0, "can_resend": 0, "failed_media_id": None,
         }]}
+    if path == "/api/console/tiktok-unsent/retry-batch" and method == "POST":
+        return {"ok": True, "queued": list(body.get("ids", [])), "skipped": []}
     if path.startswith("/api/console/tiktok-unsent/") and path.endswith("/resend") and method == "POST":
         return {"ok": True, "queued": True, "status": "queued"}
     if path == "/api/console/failed-media/delete-request" and method == "POST":
@@ -360,9 +369,10 @@ def fixture_api(path: str, method: str, body: dict) -> dict:
 
 
 def main() -> int:
-    global MOB_REVIEW_JOBS, MOB_REVIEW_ACTIONS, TIKTOK_DELETE_BODIES, TIKTOK_REVIEW_BODIES
+    global MOB_REVIEW_JOBS, MOB_REVIEW_ACTIONS, TIKTOK_DELETE_BODIES, TIKTOK_RETRY_BATCH_BODIES, TIKTOK_REVIEW_BODIES
     MOB_REVIEW_ACTIONS = []
     TIKTOK_DELETE_BODIES = []
+    TIKTOK_RETRY_BATCH_BODIES = []
     TIKTOK_REVIEW_BODIES = []
     BRIDGE_CONFIG_BODIES.clear()
     BRIDGE_STATE.update({"bridge_on": True, "relay_secret_set": False, "bridge_url": "https://phone-123.trycloudflare.com", "phone_last_seen": "2020-01-01T00:00:00.000Z", "bot_kind": "api", "last_ok": NOW, "last_error": None})
@@ -434,6 +444,8 @@ def main() -> int:
                 body = {}
             if parts.path.startswith("/api/console/tiktok-owner-review"):
                 TIKTOK_REVIEW_BODIES.append({"method": req.method, "path": parts.path, "body": dict(body)})
+            if parts.path == "/api/console/tiktok-unsent/retry-batch" and req.method == "POST":
+                TIKTOK_RETRY_BATCH_BODIES.append({"method": req.method, "path": parts.path, "body": dict(body)})
             payload = fixture_api(parts.path, req.method, body)
             route.fulfill(
                 status=200, content_type="application/json",
@@ -734,6 +746,28 @@ def main() -> int:
                 "(expected) => document.querySelector('#ttl')?.textContent === expected",
                 arg="تیک‌تاک - ارسال‌نشده", timeout=5000,
             )
+            page.wait_for_selector('#view button[data-a="tkAll"]', timeout=5000)
+            page.wait_for_selector('#view button[data-a="tkBatch"]', timeout=5000)
+            page.locator('#view button[data-a="tkAll"]').click()
+            selected_ids = page.locator('#view input[data-a="tkPick"]:checked').evaluate_all(
+                "(boxes) => boxes.map(box => box.dataset.id)"
+            )
+            expected_batch_ids = ["tiktok:7616247520657771796", "tiktok:7616247520657771798"]
+            if selected_ids != expected_batch_ids:
+                failures.append(f"TikTok select-all did not select exactly the retryable IDs: {selected_ids}")
+            page.once("dialog", lambda dialog: dialog.accept())
+            click_action(page, '#view button[data-a="tkBatch"]', "retry selected TikTok batch")
+            page.wait_for_function(
+                "() => document.querySelector('#toast')?.innerText.includes('ویدیو به صف برگشت')",
+                timeout=5000,
+            )
+            if len(TIKTOK_RETRY_BATCH_BODIES) != 1:
+                failures.append(f"TikTok batch retry did not issue exactly one POST: {len(TIKTOK_RETRY_BATCH_BODIES)}")
+            elif (
+                TIKTOK_RETRY_BATCH_BODIES[0]["body"].get("ids") != expected_batch_ids
+                or TIKTOK_RETRY_BATCH_BODIES[0]["body"].get("confirm_not_in_channel") is not True
+            ):
+                failures.append("TikTok batch retry did not send the exact selectable IDs with unknown-item confirmation")
             page.wait_for_selector('#view button[data-a="tkResend"]', timeout=5000)
             resend = page.locator('#view button[data-a="tkResend"]')
             resend.click()
