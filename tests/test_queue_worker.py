@@ -362,6 +362,7 @@ class QueueWorkerTests(unittest.TestCase):
             "owner_review_state": "approved",
             "owner_override": True,
             "owner_override_reason": "edit_signal_not_found_by_brain",
+            "owner_release": False,
         })
         self.assertEqual(second["attempted_count"], 0)
         self.assertEqual(second["queue_counts"]["sent"], 1)

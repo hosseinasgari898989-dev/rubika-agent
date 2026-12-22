@@ -251,6 +251,7 @@ def _single_candidate_report(item: dict[str, Any], destination: Path) -> Path:
         "owner_review_state": owner_review.get("state"),
         "owner_override": owner_review.get("owner_override") is True,
         "owner_override_reason": owner_review.get("owner_override_reason"),
+        "owner_release": bool(metadata.get("owner_release")),
     }
     payload = {
         "schema_version": 1,

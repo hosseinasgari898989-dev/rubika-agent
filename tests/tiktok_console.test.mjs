@@ -47,6 +47,26 @@ class FakeStatement {
     if (this.sql.includes("FROM sources WHERE platform IN")) {
       return { results: [...this.db.sources.values()].map(x => ({ ...x })) };
     }
+    if (this.sql.includes(" AS proof") && this.sql.includes(" AS unknown")) {
+      const ids = new Set(this.values.map(String));
+      const rows = [...this.db.queue.values()].filter(queue =>
+        ids.has(String(queue.id)) && queue.platform === "tiktok");
+      return { results: rows.map(queue => {
+        const item = [...this.db.items.values()].find(candidate =>
+          candidate.platform === "tiktok" && candidate.external_id === queue.external_id);
+        const attempts = item ? this.db.attempts.filter(attempt => attempt.item_id === item.id) : [];
+        return {
+          id: queue.id,
+          status: queue.status,
+          last_error_code: queue.last_error_code,
+          item_status: item?.status ?? null,
+          sent_at: item?.sent_at ?? null,
+          rubika_message_id: item?.rubika_message_id ?? null,
+          proof: attempts.some(attempt => attempt.status === "sent" || attempt.rubika_message_id != null) ? 1 : 0,
+          unknown: attempts.some(attempt => ["uncertain", "started"].includes(attempt.status)) ? 1 : 0,
+        };
+      }) };
+    }
     if (this.sql.includes("FROM automation_queue q")) {
       assert.match(this.sql, /ORDER BY COALESCE\(fm\.created_at, q\.updated_at, q\.created_at\) DESC, q\.id DESC/);
       return { results: this.db.unsentRows.map(x => ({ ...x })) };
@@ -90,6 +110,64 @@ class FakeStatement {
       row.enabled = 0;
       return { meta: { changes: 1 } };
     }
+    if (this.sql.startsWith("UPDATE automation_queue SET status = 'queued'") &&
+        this.sql.includes("json_remove(COALESCE(metadata_json")) {
+      const ids = new Set(v.map(String));
+      let changes = 0;
+      for (const queue of this.db.queue.values()) {
+        if (!ids.has(String(queue.id)) || queue.platform !== "tiktok" ||
+            !["failed", "skipped", "uncertain"].includes(queue.status)) continue;
+        queue.status = "queued";
+        queue.last_error_code = null;
+        const metadata = typeof queue.metadata_json === "string"
+          ? JSON.parse(queue.metadata_json || "{}") : { ...(queue.metadata_json || {}) };
+        delete metadata.owner_release;
+        queue.metadata_json = metadata;
+        changes += 1;
+      }
+      return { meta: { changes } };
+    }
+    if (this.sql.startsWith("UPDATE delivery_attempts SET status = 'failed'") &&
+        this.sql.includes("owner_confirmed_not_posted")) {
+      const ids = new Set(v.map(String));
+      let changes = 0;
+      for (const attempt of this.db.attempts) {
+        if (ids.has(String(attempt.item_id)) && ["uncertain", "started"].includes(attempt.status) &&
+            attempt.rubika_message_id == null) {
+          attempt.status = "failed";
+          attempt.error_code = "owner_confirmed_not_posted";
+          changes += 1;
+        }
+      }
+      return { meta: { changes } };
+    }
+    if (this.sql.startsWith("UPDATE items SET status = 'ready'")) {
+      const ids = new Set(v.map(String));
+      let changes = 0;
+      for (const item of this.db.items.values()) {
+        if (ids.has(String(item.id)) && ["uncertain", "sending"].includes(item.status) &&
+            item.sent_at == null && item.rubika_message_id == null) {
+          item.status = "ready";
+          item.last_error_code = null;
+          changes += 1;
+        }
+      }
+      return { meta: { changes } };
+    }
+    if (this.sql.startsWith("UPDATE automation_queue SET metadata_json = json_set")) {
+      const ids = new Set(v.map(String));
+      let changes = 0;
+      for (const queue of this.db.queue.values()) {
+        if (ids.has(String(queue.id)) && queue.platform === "tiktok") {
+          const metadata = typeof queue.metadata_json === "string"
+            ? JSON.parse(queue.metadata_json || "{}") : { ...(queue.metadata_json || {}) };
+          metadata.owner_release = "2026-12-22T00:00:00Z";
+          queue.metadata_json = metadata;
+          changes += 1;
+        }
+      }
+      return { meta: { changes } };
+    }
     if (this.sql.startsWith("UPDATE automation_queue SET status = 'queued'")) {
       const queue = this.db.queue.get(v[0]);
       if (!queue || queue.platform !== "tiktok" || !["failed","skipped"].includes(queue.status)) {
@@ -123,6 +201,7 @@ class FakeDB {
     this.writes = 0;
   }
   prepare(sql) { this.sql.push(sql); return new FakeStatement(this, sql); }
+  async batch(statements) { return Promise.all(statements.map(statement => statement.run())); }
 }
 const request = (path, method = "GET", body = undefined) => new Request(
   "https://worker.test/api/console" + path,
@@ -312,4 +391,113 @@ assert.equal(normalizeTikTokAccount("new..creator"), null);
   assert.deepEqual(results.map(x => x.status).sort(), [200, 409]);
   assert.equal(db.queue.get("tiktok:" + externalId).status, "queued");
 }
+// Owner batch retry queues definite failures without confirmation, but uncertain rows require it.
+{
+  const db = new FakeDB();
+  const failedId = "tiktok:7616247520657771801";
+  db.queue.set(failedId, {
+    id: failedId, platform: "tiktok", external_id: "7616247520657771801",
+    status: "failed", last_error_code: "not_sent_ConnectionError", metadata_json: {},
+  });
+  db.items.set(failedId, {
+    id: failedId, platform: "tiktok", external_id: "7616247520657771801",
+    status: "failed", sent_at: null, rubika_message_id: null,
+  });
+  db.attempts.push({ item_id: failedId, status: "failed" });
+  const response = await call(db, "/tiktok-unsent/retry-batch", "POST", { ids: [failedId] });
+  assert.equal(response.status, 200);
+  const data = await response.json();
+  assert.deepEqual(data.queued, [failedId]);
+  assert.deepEqual(data.skipped, []);
+  assert.equal(db.queue.get(failedId).status, "queued");
+}
+
+// Uncertain delivery cannot be released until the owner explicitly confirms it is not in the channel.
+{
+  const db = new FakeDB();
+  const id = "tiktok:7616247520657771802";
+  db.queue.set(id, {
+    id, platform: "tiktok", external_id: "7616247520657771802",
+    status: "uncertain", last_error_code: "delivery_receipt_missing", metadata_json: {},
+  });
+  db.items.set(id, {
+    id, platform: "tiktok", external_id: "7616247520657771802",
+    status: "uncertain", sent_at: null, rubika_message_id: null,
+  });
+  const attempt = { item_id: id, status: "uncertain", rubika_message_id: null };
+  db.attempts.push(attempt);
+
+  let response = await call(db, "/tiktok-unsent/retry-batch", "POST", { ids: [id] });
+  assert.equal(response.status, 200);
+  let data = await response.json();
+  assert.deepEqual(data.queued, []);
+  assert.deepEqual(data.skipped, [{ id, reason: "needs_confirmation" }]);
+  assert.equal(db.queue.get(id).status, "uncertain");
+  assert.equal(db.writes, 0);
+
+  response = await call(db, "/tiktok-unsent/retry-batch", "POST", {
+    ids: [id], confirm_not_in_channel: true,
+  });
+  assert.equal(response.status, 200);
+  data = await response.json();
+  assert.deepEqual(data.queued, [id]);
+  assert.deepEqual(data.skipped, []);
+  assert.equal(db.queue.get(id).status, "queued");
+  assert.equal(db.items.get(id).status, "ready");
+  assert.equal(attempt.status, "failed");
+  assert.equal(attempt.error_code, "owner_confirmed_not_posted");
+  assert.equal(db.queue.get(id).metadata_json.owner_release, "2026-12-22T00:00:00Z");
+}
+
+// An item with a Rubika receipt is never queued again.
+{
+  const db = new FakeDB();
+  const id = "tiktok:7616247520657771803";
+  db.queue.set(id, {
+    id, platform: "tiktok", external_id: "7616247520657771803",
+    status: "failed", last_error_code: "transport_TimeoutError", metadata_json: {},
+  });
+  db.items.set(id, {
+    id, platform: "tiktok", external_id: "7616247520657771803",
+    status: "failed", sent_at: null, rubika_message_id: "rubika-message-1",
+  });
+  const response = await call(db, "/tiktok-unsent/retry-batch", "POST", { ids: [id] });
+  assert.equal(response.status, 200);
+  const data = await response.json();
+  assert.deepEqual(data.queued, []);
+  assert.deepEqual(data.skipped, [{ id, reason: "already_sent" }]);
+  assert.equal(db.queue.get(id).status, "failed");
+}
+
+// Owner-rejected rows remain ineligible for batch retry.
+{
+  const db = new FakeDB();
+  const id = "tiktok:7616247520657771804";
+  db.queue.set(id, {
+    id, platform: "tiktok", external_id: "7616247520657771804",
+    status: "failed", last_error_code: "owner_rejected", metadata_json: {},
+  });
+  db.items.set(id, {
+    id, platform: "tiktok", external_id: "7616247520657771804",
+    status: "failed", sent_at: null, rubika_message_id: null,
+  });
+  const response = await call(db, "/tiktok-unsent/retry-batch", "POST", { ids: [id] });
+  assert.equal(response.status, 200);
+  const data = await response.json();
+  assert.deepEqual(data.queued, []);
+  assert.deepEqual(data.skipped, [{ id, reason: "not_retryable" }]);
+  assert.equal(db.queue.get(id).status, "failed");
+}
+
+// The batch limit is strictly capped at 20 IDs.
+{
+  const db = new FakeDB();
+  const ids = Array.from({ length: 21 }, (_, index) =>
+    "tiktok:" + String(7616247520657800000 + index));
+  const response = await call(db, "/tiktok-unsent/retry-batch", "POST", { ids });
+  assert.equal(response.status, 400);
+  assert.deepEqual(await response.json(), { ok: false, error: "invalid_retry_batch" });
+  assert.equal(db.reads, 0);
+}
+
 console.log("TikTok console API tests passed");

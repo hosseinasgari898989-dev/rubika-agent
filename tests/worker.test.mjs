@@ -1291,6 +1291,14 @@ const read = async response => ({ status: response.status, body: await response.
   ));
   assert.equal(shared.status, 403, "OWNER_WEB_TOKEN must not reuse the viewer/Actions secret");
 
+  const retryBatchDenied = await read(await worker.fetch(
+    request("/api/console/tiktok-unsent/retry-batch", {
+      method: "POST", body: { ids: ["tiktok:7616247520657771801"] }, token: TOKEN,
+    }), state
+  ));
+  assert.equal(retryBatchDenied.status, 403, "batch retry requires OWNER_WEB_TOKEN");
+  assert.equal(retryBatchDenied.body.error, "owner_required");
+
   const viewerRead = await read(await worker.fetch(
     request("/api/console/events", { token: TOKEN }), state
   ));
