@@ -1,7 +1,7 @@
 {
   "candidate_pool_count": 77,
   "candidate_pool_size": 77,
-  "completed_at": "2026-12-23T18:33:40+00:00",
+  "completed_at": "2026-12-23T19:04:30+00:00",
   "discovered_candidate_count": 96,
   "duplicate_count": 0,
   "duplicate_within_report_count": 0,
@@ -33,25 +33,31 @@
     "smyxae": 6
   },
   "filter_rejected_count": 19,
-  "inserted_count": 0,
+  "inserted_count": 1,
   "invalid_count": 0,
   "mode": "metadata_only_no_download_no_publish",
   "queue_counts": {
     "failed": 25,
     "processing": 0,
-    "queued": 1,
+    "queued": 2,
     "sent": 200,
     "sent_today": 3,
     "skipped": 54,
     "uncertain": 41,
     "usage_day": "2026-12-23"
   },
-  "queue_status": "no_new_candidates",
-  "received_count": 0,
-  "report_generated_at": "2026-12-23T18:33:32.435584+00:00",
+  "queue_status": "enqueued",
+  "received_count": 1,
+  "report_generated_at": "2026-12-23T19:04:20.027559+00:00",
   "schema_version": 1,
-  "selected_external_ids": [],
-  "selected_source_distribution": {},
-  "selected_urls": [],
-  "skipped_existing_count": 77
+  "selected_external_ids": [
+    "7722574032347958549"
+  ],
+  "selected_source_distribution": {
+    "rickkzn_": 1
+  },
+  "selected_urls": [
+    "https://www.tiktok.com/@rickkzn_/video/7722574032347958549"
+  ],
+  "skipped_existing_count": 76
 }
