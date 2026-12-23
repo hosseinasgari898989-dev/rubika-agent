@@ -8,6 +8,7 @@ import { normalizeMobXLink } from "./mob_x_link.js";
 import { findMobXDuplicate, normalizeMobXExternalId } from "./mob_x_identity.js";
 import { isBotOff, setBotPower } from "./bot_power.js";
 import { rubikaRoute } from "./rubika_base.js";
+import { listTikTokSendFailures, resendTikTokSendFailures } from "./console_tiktok.js";
 
 const HOOK_TYPES = ["ReceiveUpdate", "ReceiveInlineMessage", "ReceiveQuery"];
 const MAX_BODY = 64 * 1024;
@@ -102,7 +103,7 @@ const HOME_TEXT = "🤖 **پنل مدیریت Rubika-Agent**\n\nیکی از بخ
 async function homeText(env) {
   try { return await homeSummary(env); } catch { return HOME_TEXT; }
 }
-const HELP_TEXT = "❓ **راهنما**\n\n• /menu یا «منو»: منوی اصلی\n• /status وضعیت، /queue صف، /ai هوش مصنوعی، /report گزارش کامل\n• /digest خلاصهٔ ۲۴ ساعت، /errors خطاها، /runs اجراها\n• /links لینک‌های X، /ailog تاریخچهٔ AI\n• /debug: خطای آخر و مشخصات امن رویداد آخر\n• /panelmode atomic|inplace: حالت هماهنگی پنل (مالک اصلی)\n• /register ثبت دوبارهٔ اتصال لحظه‌ای\n• مسیر ارتباط روبیکا: از کنسول وب، بخش «مسیر ارتباط» (Bridge)؛ مسیر پیش‌فرض مستقیم است.\n\nاین نسخه گزارش می‌دهد و لینک X را ذخیره می‌کند؛ انتشار خودکار از این پنل انجام نمی‌شود.\n\nدستورهای متنی (هر کدام همان دکمه است):\n/اسکن_و_انتشار — 🚀 اسکن و انتشار (اسکن عمیق)\n/اسکن — 🔎 اسکن فوری، فقط گزارش\n/بازبینی — 🎵 تیک‌تاک، در انتظار تأیید شما\n/توقف — 🛑 توقف اضطراری انتشار\n/ربات — ⏻ خاموش/روشن کردن ربات\n/تلاش_مجدد — 🔁 تلاش مجدد ناموفق‌ها (فقط لینک‌های Mob)\n/وضعیت /صف /گزارش /خطاها /راهنما /منو — صفحه‌های همنام\n/fix یا /تازه — ارسال پنل تازه وقتی دکمه‌ها به‌روز نمی‌شوند\n(نیم‌فاصله/فاصله در دستور ممکن نیست؛ از زیرخط استفاده کن.)"; 
+const HELP_TEXT = "❓ **راهنما**\n\n• /menu یا «منو»: منوی اصلی\n• /status وضعیت، /queue صف، /ai هوش مصنوعی، /report گزارش کامل\n• /digest خلاصهٔ ۲۴ ساعت، /errors خطاها، /runs اجراها\n• /links لینک‌های X، /ailog تاریخچهٔ AI\n• /debug: خطای آخر و مشخصات امن رویداد آخر\n• /panelmode atomic|inplace: حالت هماهنگی پنل (مالک اصلی)\n• /register ثبت دوبارهٔ اتصال لحظه‌ای\n• مسیر ارتباط روبیکا: از کنسول وب، بخش «مسیر ارتباط» (Bridge)؛ مسیر پیش‌فرض مستقیم است.\n\nاین نسخه گزارش می‌دهد و لینک X را ذخیره می‌کند؛ انتشار خودکار از این پنل انجام نمی‌شود.\n\nدستورهای متنی (هر کدام همان دکمه است):\n/اسکن_و_انتشار — 🚀 اسکن و انتشار (اسکن عمیق)\n/اسکن — 🔎 اسکن فوری، فقط گزارش\n/بازبینی — 🎵 تیک‌تاک، در انتظار تأیید شما\n/توقف — 🛑 توقف اضطراری انتشار\n/ربات — ⏻ خاموش/روشن کردن ربات\n/تلاش_مجدد — 🔁 تلاش مجدد ناموفق‌ها (فقط لینک‌های Mob)\n/ارسال_تیکتاک — 📤 ارسال دوباره‌ی ویدیوهای TikTok که قطعاً ارسال نشده‌اند\n/وضعیت /صف /گزارش /خطاها /راهنما /منو — صفحه‌های همنام\n/fix یا /تازه — ارسال پنل تازه وقتی دکمه‌ها به‌روز نمی‌شوند\n(نیم‌فاصله/فاصله در دستور ممکن نیست؛ از زیرخط استفاده کن.)"; 
 
 // ---------- event normalisation (webhook shapes: {update}, {inline_message}, or a bare update)
 const bad = (o, k) => o && typeof o === "object" && o[k] === true;
@@ -587,6 +588,8 @@ const isOwnerOnlyPanelAction = (id) => {
     value === "p_scan_cancel" ||
     value === "p_scan_pub" ||
     value === "p_scan_pub_confirm" ||
+    value === "p_tkr" ||
+    value === "p_tkr_yes" ||
     value === "p_pub_control" ||
     /^p_bot_(?:power|off_ask|off_yes|on_ask|on_yes)$/.test(value) ||
     value === "p_pub_pause" ||
@@ -607,7 +610,7 @@ const isStaticMainPanelScreenClick = (id) =>
 const isMainPanelScreenClick = (id) =>
   ["p_home", "p_help", "p_debug", "p_status", "p_queue", "p_ai", "p_report",
     "p_tiktok_review", "p_tiktok_review_input",
-    "p_scan", "p_scan_confirm", "p_scan_cancel", "p_scan_pub", "p_scan_pub_confirm", "p_bot_power", "p_bot_off_ask", "p_bot_off_yes", "p_bot_on_ask", "p_bot_on_yes", "p_pub_control", "p_pub_pause", "p_pub_resume"].includes(String(id || "")) ||
+    "p_scan", "p_scan_confirm", "p_scan_cancel", "p_scan_pub", "p_scan_pub_confirm", "p_tkr", "p_tkr_yes", "p_bot_power", "p_bot_off_ask", "p_bot_off_yes", "p_bot_on_ask", "p_bot_on_yes", "p_pub_control", "p_pub_pause", "p_pub_resume"].includes(String(id || "")) ||
   /^p_pub_confirm_(?:pause|resume)_[a-f0-9]{32}$/.test(String(id || "")) ||
   isScreenId(String(id || "")) ||
   isSettingsId(String(id || ""));
@@ -1393,6 +1396,31 @@ async function render(ui, id, { fresh = false, clickedMid = "" } = {}) {
     if (targetMid) return edit(env, chat, targetMid, out, keypad);
     return send(env, chat, out, keypad);
   }
+  if (id === "p_tkr" || id === "p_tkr_yes") {
+    let text;
+    let keypad = kb([[["🔄 تازه‌سازی", "p_tkr"], ["🏠 منوی اصلی", "p_home"]]]);
+    try {
+      if (id === "p_tkr_yes") {
+        const result = await resendTikTokSendFailures(env);
+        text = result.ok
+          ? "✅ " + n(result.queued) + " ویدیو به صف برگشت؛ " + n(result.skipped) + " مورد رد شد. ارسال در اجرای بعدی صف انجام می‌شود (حداکثر حدود ۳ ساعت)."
+          : "⚠️ ثبت ناموفق بود؛ دوباره بررسی کن.";
+      } else {
+        const ids = await listTikTokSendFailures(env);
+        if (ids.length) {
+          text = "📤 " + n(ids.length) + " ویدیوی TikTok قطعاً ارسال نشده است (در هر بار حداکثر ۲۰ مورد).\nبرای برگرداندن به صف دکمه را بزن یا بفرست: /ارسال_تیکتاک_تأیید";
+          keypad = kb([[["📤 ارسال دوباره", "p_tkr_yes"]], [["🏠 منوی اصلی", "p_home"]]]);
+        } else {
+          text = "موردی برای ارسال دوباره نیست. موردهای «نامشخص» فقط از کنسول وب قابل بررسی‌اند.";
+        }
+      }
+    } catch {
+      text = "⚠️ خواندن یا ثبت ناموفق بود.";
+    }
+    if (fresh) return sendFreshPanel(ui, text, keypad, previousMid);
+    if (targetMid) return edit(env, chat, targetMid, text, keypad);
+    return send(env, chat, text, keypad);
+  }
   if (id === "p_scan") {
     const text = [
       "🔎 **اسکن فوری — فقط گزارش**",
@@ -1593,6 +1621,7 @@ const COMMANDS = {
   "/power": "p_bot_power", "/ربات": "p_bot_power", "/خاموش": "p_bot_power", "/روشن": "p_bot_power",
   "/وضعیت": "p_status", "/صف": "p_qs", "/گزارش": "p_report", "/خطاها": "p_errors", "/راهنما": "p_help", "/منو": "p_home",
   "/retry": "p_fail", "/تلاش_مجدد": "p_fail",
+  "/ارسال_تیکتاک": "p_tkr", "/ارسال_تیکتاک_تأیید": "p_tkr_yes", "/ارسال_تیکتاک_تایید": "p_tkr_yes",
 };
 
 async function tryClaim(env, ev) {
