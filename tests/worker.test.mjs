@@ -87,7 +87,8 @@ const panelSource = fs.readFileSync(path.join(root, "src/owner_panel.js"), "utf8
   .replace('from "./mob_x_caption.js";', 'from "' + mobXCaptionModuleUrl + '";')
   .replace('from "./mob_x_link.js";', 'from "' + mobXLinkModuleUrl + '";')
   .replace('from "./mob_x_identity.js";', 'from "' + mobXIdentityModuleUrl + '";')
-  .replace('from "./bot_power.js";', 'from "' + botPowerModuleUrl + '";');
+  .replace('from "./bot_power.js";', 'from "' + botPowerModuleUrl + '";')
+  .replace('from "./console_tiktok.js";', 'from "' + consoleTikTokModuleUrl + '";');
 const panelModuleUrl = dataModuleUrl(panelSource);
 const bridgeApiSource = fs.readFileSync(path.join(root, "src/bridge_api.js"), "utf8")
   .replace('from "./rubika_base.js";', 'from "' + rubikaBaseModuleUrl + '";');
