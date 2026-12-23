@@ -72,6 +72,15 @@ class CloudflareVideoModerator:
         except OSError:
             raise VisionModeratorError("ffmpeg_execution_failed") from None
         if completed.returncode != 0 or not destination.is_file():
+            # Log a fixed reason class only; raw stderr may contain paths.
+            stderr = str(completed.stderr or "").lower()
+            reason = next((code for needle, code in (
+                ("matches no streams", "no_audio_stream"),
+                ("invalid data found", "invalid_data"),
+                ("unknown encoder", "encoder_missing"),
+                ("no space left", "no_space"),
+            ) if needle in stderr), "other")
+            print("music_transcode_failed", "exit", completed.returncode, "reason", reason)
             raise VisionModeratorError("music_transcode_failed")
         size = destination.stat().st_size
         if size < 1024:
