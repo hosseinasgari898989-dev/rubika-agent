@@ -1,7 +1,7 @@
 {
   "candidate_pool_count": 77,
   "candidate_pool_size": 77,
-  "completed_at": "2026-12-23T16:04:39+00:00",
+  "completed_at": "2026-12-23T16:34:28+00:00",
   "discovered_candidate_count": 96,
   "duplicate_count": 0,
   "duplicate_within_report_count": 0,
@@ -33,7 +33,7 @@
     "smyxae": 6
   },
   "filter_rejected_count": 19,
-  "inserted_count": 1,
+  "inserted_count": 0,
   "invalid_count": 0,
   "mode": "metadata_only_no_download_no_publish",
   "queue_counts": {
@@ -46,18 +46,12 @@
     "uncertain": 41,
     "usage_day": "2026-12-23"
   },
-  "queue_status": "enqueued",
-  "received_count": 1,
-  "report_generated_at": "2026-12-23T16:04:25.693309+00:00",
+  "queue_status": "no_new_candidates",
+  "received_count": 0,
+  "report_generated_at": "2026-12-23T16:34:18.400655+00:00",
   "schema_version": 1,
-  "selected_external_ids": [
-    "7722525169067019528"
-  ],
-  "selected_source_distribution": {
-    "fluxx841": 1
-  },
-  "selected_urls": [
-    "https://www.tiktok.com/@fluxx841/video/7722525169067019528"
-  ],
-  "skipped_existing_count": 76
+  "selected_external_ids": [],
+  "selected_source_distribution": {},
+  "selected_urls": [],
+  "skipped_existing_count": 77
 }
