@@ -500,4 +500,27 @@ assert.equal(normalizeTikTokAccount("new..creator"), null);
   assert.equal(db.reads, 0);
 }
 
+// PV resend requeues only definite not-sent failures; unknown results are never released.
+{
+  const { resendTikTokSendFailures } = await import("../src/console_tiktok.js");
+  const db = new FakeDB();
+  const safeId = "tiktok:7616247520657771901";
+  const unknownId = "tiktok:7616247520657771902";
+  for (const id of [safeId, unknownId]) {
+    const external_id = id.split(":")[1];
+    db.queue.set(id, { id, platform: "tiktok", external_id, status: "failed",
+      last_error_code: "not_sent_connectionerror_try3", metadata_json: {} });
+    db.items.set(id, { id, platform: "tiktok", external_id, status: "failed",
+      sent_at: null, rubika_message_id: null });
+  }
+  db.attempts.push({ item_id: safeId, status: "failed" }, { item_id: unknownId, status: "uncertain" });
+  const base = db.prepare.bind(db);
+  db.prepare = sql => sql.includes("/* pv-resend */")
+    ? { all: async () => ({ results: [{ id: safeId }, { id: unknownId }] }) }
+    : base(sql);
+  assert.deepEqual(await resendTikTokSendFailures({ DB: db }), { ok: true, queued: 1, skipped: 1 });
+  assert.equal(db.queue.get(safeId).status, "queued");
+  assert.equal(db.queue.get(unknownId).status, "failed");
+}
+
 console.log("TikTok console API tests passed");
