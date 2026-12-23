@@ -110,6 +110,28 @@ export async function handleBridgeApi(request, env) {
     return json({ ok: true, bridge_on: state.get("bridge_on") === "true" });
   }
 
+  if (path === "/api/bridge/connection") {
+    if (request.method !== "GET") return json({ ok: false, error: "method_not_allowed" }, 405);
+    if (!bearerMatches(request, env.AGENT_API_TOKEN)) return json({ ok: false, error: "unauthorized" }, 401);
+    const notSent = "FROM automation_queue WHERE platform = 'tiktok' AND substr(last_error_code,1,9) = 'not_sent_'";
+    try {
+      const row = await env.DB.prepare(
+        "SELECT (SELECT COUNT(*) " + notSent + " AND status = 'queued') AS waiting, " +
+        "(SELECT COUNT(*) " + notSent + " AND status = 'failed') AS stopped, " +
+        "(SELECT MAX(sent_at) FROM automation_queue WHERE status = 'sent') AS last_sent_at, " +
+        "(SELECT last_error_code " + notSent + " AND status IN ('queued','failed') ORDER BY updated_at DESC LIMIT 1) AS last_error, " +
+        "(SELECT updated_at " + notSent + " AND status IN ('queued','failed') ORDER BY updated_at DESC LIMIT 1) AS last_error_at"
+      ).first();
+      return json({ ok: true, queue: {
+        waiting: Number(row?.waiting || 0), stopped: Number(row?.stopped || 0),
+        last_sent_at: row?.last_sent_at || null,
+        last_error: row?.last_error || null, last_error_at: row?.last_error_at || null,
+      } });
+    } catch {
+      return json({ ok: false, error: "connection_status_unavailable" }, 503);
+    }
+  }
+
   if (path === "/api/bridge/config") {
     if (request.method !== "POST") return json({ ok: false, error: "method_not_allowed" }, 405);
     if (!ownerMatches(request, env)) return json({ ok: false, error: "owner_required" }, 403);
