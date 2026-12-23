@@ -148,7 +148,7 @@ def _mark(env, payload):
 def _log_error(job_id, stage, reason):
     """Safe diagnostics only: exception type or short code, never messages, URLs or tokens."""
     name = reason if isinstance(reason, str) else type(reason).__name__
-    print("song_error", job_id, stage, name)
+    print("song_error", job_id, stage, name.lower())
 
 
 def process(env, item):

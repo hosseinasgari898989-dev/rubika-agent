@@ -17,7 +17,7 @@ class ErrorLoggingTests(unittest.TestCase):
                 contextlib.redirect_stdout(out):
             status = song_download.process({}, {"id": 7, "kind": "link", "url": "u"})
         self.assertEqual(status, "failed")
-        self.assertIn("song_error 7 find ValueError", out.getvalue())
+        self.assertIn("song_error 7 find valueerror", out.getvalue())
         self.assertNotIn("secret", out.getvalue())
 
     def test_transcode_failure_logs_fixed_reason(self):
