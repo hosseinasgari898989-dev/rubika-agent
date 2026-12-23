@@ -871,6 +871,30 @@ class QueueWorkerTests(unittest.TestCase):
         self.assertEqual([item["status"] for item in cloud.items], ["queued", "sent", "queued", "sent"])
         self.assertNotIn("stop_reason", report)
 
+    def test_third_counted_not_sent_try_fails_the_item(self):
+        cloud = FakeCloud()
+        cloud.items = cloud.items[:2]
+        cloud.items[0]["last_error_code"] = "not_sent_connectionerror_try2"
+        outage = {"ok": False, "status": "failed",
+                  "delivery": {"status": "failed", "error": "not_sent_ConnectionError"}}
+        sent = {"ok": True, "status": "sent", "title": "Sent"}
+        with patch.object(cloud, "update_automation_queue_item",
+                          wraps=cloud.update_automation_queue_item) as update:
+            report, _ = self._run_with_outcomes(cloud, [sent, outage])
+        self.assertEqual([item["status"] for item in cloud.items], ["failed", "sent"])
+        update.assert_any_call(cloud.items[0]["id"], "failed",
+                               error_code="not_sent_ConnectionError_try3")
+        self.assertIn("not_sent_retry_limit", [row["error"] for row in report["errors"]])
+
+    def test_not_sent_try_is_not_counted_during_an_outage(self):
+        cloud = FakeCloud()
+        cloud.items = cloud.items[:1]
+        cloud.items[0]["last_error_code"] = "not_sent_connectionerror_try2"
+        outage = {"ok": False, "status": "failed",
+                  "delivery": {"status": "failed", "error": "not_sent_ConnectionError"}}
+        self._run_with_outcomes(cloud, [outage])
+        self.assertEqual(cloud.items[0]["status"], "queued")
+
 
 if __name__ == "__main__":
     unittest.main()

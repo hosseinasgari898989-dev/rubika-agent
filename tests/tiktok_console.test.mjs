@@ -500,4 +500,83 @@ assert.equal(normalizeTikTokAccount("new..creator"), null);
   assert.equal(db.reads, 0);
 }
 
+// PV resend requeues only definite not-sent failures; unknown results are never released.
+{
+  const { resendTikTokSendFailures } = await import("../src/console_tiktok.js");
+  const db = new FakeDB();
+  const safeId = "tiktok:7616247520657771901";
+  const unknownId = "tiktok:7616247520657771902";
+  for (const id of [safeId, unknownId]) {
+    const external_id = id.split(":")[1];
+    db.queue.set(id, { id, platform: "tiktok", external_id, status: "failed",
+      last_error_code: "not_sent_connectionerror_try3", metadata_json: {} });
+    db.items.set(id, { id, platform: "tiktok", external_id, status: "failed",
+      sent_at: null, rubika_message_id: null });
+  }
+  db.attempts.push({ item_id: safeId, status: "failed" }, { item_id: unknownId, status: "uncertain" });
+  const base = db.prepare.bind(db);
+  db.prepare = sql => sql.includes("/* pv-resend */")
+    ? { all: async () => ({ results: [{ id: safeId }, { id: unknownId }] }) }
+    : base(sql);
+  assert.deepEqual(await resendTikTokSendFailures({ DB: db }), { ok: true, queued: 1, skipped: 1 });
+  assert.equal(db.queue.get(safeId).status, "queued");
+  assert.equal(db.queue.get(unknownId).status, "failed");
+}
+
+// The owner PV command shows the resend screen.
+{
+  const { processBridgeUpdate } = await import("../src/owner_panel.js");
+  const statement = sql => ({
+    sql, values: [],
+    bind(...values) { this.values = values; return this; },
+    async first() {
+      return sql.includes("RETURNING value") || this.values[0] === "panel_seq" ? { value: "1" } : null;
+    },
+    async run() { return { meta: { changes: 1 } }; },
+    async all() {
+      return { results: sql.includes("/* pv-resend */") ? [{ id: "tiktok:7616247520657771901" }] : [] };
+    },
+  });
+  const DB = {
+    prepare: statement,
+    async batch(statements) {
+      if (statements[0].sql.includes("primary_owner")) {
+        return [{ results: [{ primary_owner: "b0owner" }] }, { results: [] }];
+      }
+      return statements.map(() => ({ meta: { changes: 1 } }));
+    },
+  };
+  const sent = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ status: "OK", data: { message_id: "m1" } }));
+  };
+  try {
+    await processBridgeUpdate(
+      { DB, RUBIKA_TOKEN: "x".repeat(32) }, async () => new Response("{}"), "https://worker.test",
+      { update: { type: "NewMessage", chat_id: "b0owner",
+        new_message: { message_id: "1", text: "/ارسال_تیکتاک" } } },
+    );
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+  assert.ok(sent.some(body => String(body.text || "").includes("قطعاً ارسال نشده")));
+}
+
+// Connection status is authenticated and returns safe queue counters.
+{
+  const { handleBridgeApi } = await import("../src/bridge_api.js");
+  const token = "t".repeat(40);
+  const env = { AGENT_API_TOKEN: token, DB: { prepare: () => ({
+    first: async () => ({ waiting: 2, stopped: 1, last_sent_at: null, last_error: "not_sent_x", last_error_at: null }),
+  }) } };
+  const url = "https://worker.test/api/bridge/connection";
+  assert.equal((await handleBridgeApi(new Request(url), env)).status, 401);
+  const response = await handleBridgeApi(new Request(url, { headers: { authorization: "Bearer " + token } }), env);
+  const data = await response.json();
+  assert.equal(data.queue.waiting, 2);
+  assert.equal(data.queue.stopped, 1);
+}
+
 console.log("TikTok console API tests passed");

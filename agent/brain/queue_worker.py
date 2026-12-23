@@ -29,6 +29,8 @@ DEFAULT_TIME_BUDGET_SECONDS = 7_200  # 120 min; preserve at least 60 min for the
 DEFAULT_SEND_DELAY_SECONDS = 3.0
 MAX_SEND_DELAY_SECONDS = 60.0
 MAX_CONSECUTIVE_NOT_SENT = 2
+MAX_NOT_SENT_TRIES = 3
+_NOT_SENT_TRY = re.compile(r"^not_sent_.*_try(\d+)$", re.IGNORECASE)
 PLATFORMS = ("tiktok",)
 
 
@@ -417,8 +419,12 @@ def run_daily(
     queue_read_ms = (time.perf_counter() - queue_read_started) * 1000.0
     # SQL pages are oldest-first. Stable grouping prioritizes TikTok while preserving
     # oldest-first order within TikTok; paused platforms stay queued.
+    # Items that already failed before sendFile go last, so they cannot block fresh ones.
     candidates.sort(
-        key=lambda item: 0 if item.get("platform") in PLATFORMS else 1
+        key=lambda item: (
+            0 if item.get("platform") in PLATFORMS else 1,
+            1 if str(item.get("last_error_code") or "").lower().startswith("not_sent_") else 0,
+        )
     )
     report["queued_at_start"] = len(candidates)
 
@@ -624,11 +630,23 @@ def run_daily(
             elif not_sent_code:
                 # sendFile was never called: keep the item queued for a later run.
                 result_entry["reason"] = not_sent_code
+                # A try counts only when Rubika was working in this run (another item was sent).
+                previous = _NOT_SENT_TRY.search(str(item.get("last_error_code") or ""))
+                tries = int(previous.group(1)) if previous else 0
+                if report["sent_count"]:
+                    tries += 1
+                queue_code = not_sent_code[:70] + (f"_try{tries}" if tries else "")
+                give_up = tries >= MAX_NOT_SENT_TRIES
                 try:
                     cloud.update_automation_queue_item(
-                        queue_id, "queued", error_code=not_sent_code
+                        queue_id, "failed" if give_up else "queued", error_code=queue_code
                     )
-                    result_entry["queue_state"] = "left_queued"
+                    result_entry["queue_state"] = "failed_retry_limit" if give_up else "left_queued"
+                    if give_up:
+                        report["errors"].append({
+                            "platform": platform, "external_id": external_id,
+                            "error": "not_sent_retry_limit",
+                        })
                 except Exception as exc:
                     report["ok"] = False
                     report["errors"].append({

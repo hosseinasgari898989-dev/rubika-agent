@@ -145,6 +145,12 @@ def _mark(env, payload):
     return _api(env, "/api/song/mark", payload)
 
 
+def _log_error(job_id, stage, reason):
+    """Safe diagnostics only: exception type or short code, never messages, URLs or tokens."""
+    name = reason if isinstance(reason, str) else type(reason).__name__
+    print("song_error", job_id, stage, name.lower())
+
+
 def process(env, item):
     job_id = item.get("id")
     seen = {}
@@ -158,17 +164,20 @@ def process(env, item):
         except _TooLarge:
             _mark(env, {"id": job_id, "status": "failed", "error": "file_too_large"})
             return "failed"
-        except Exception:
+        except Exception as exc:
+            _log_error(job_id, "source", exc)
             _mark(env, {"id": job_id, "status": "failed", "error": "download_failed"})
             return "failed"
 
         try:
             result = song_finder.find_song(source, workdir, progress, env)
-        except Exception:
+        except Exception as exc:
+            _log_error(job_id, "find", exc)
             result = {"ok": False, "error": "download_failed"}
         if not isinstance(result, dict) or not result.get("ok"):
             err = result.get("error") if isinstance(result, dict) else None
             code = err if isinstance(err, str) and re.fullmatch(r"[a-z_]{1,40}", err) else "download_failed"
+            _log_error(job_id, "result", code)
             marked = _mark(env, {"id": job_id, "status": "failed", "error": code})
             if code == "song_not_found" and seen.get("name") and isinstance(marked, dict) and marked.get("updated"):
                 _send_name(env, item, seen["name"])
@@ -184,7 +193,8 @@ def process(env, item):
         except _TooLarge:
             _mark(env, {"id": job_id, "status": "failed", "error": "file_too_large"})
             return "failed"
-        except Exception:
+        except Exception as exc:
+            _log_error(job_id, "upload", exc)
             _mark(env, {"id": job_id, "status": "failed", "error": "download_failed"})
             return "failed"
 
@@ -198,7 +208,8 @@ def process(env, item):
                 "text": caption,
                 "reply_to_message_id": item.get("reply_mid"),
             })
-        except Exception:
+        except Exception as exc:
+            _log_error(job_id, "send", exc)
             try:
                 _mark(env, {"id": job_id, "status": "uncertain"})
             except Exception:

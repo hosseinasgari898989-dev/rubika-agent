@@ -189,6 +189,17 @@ V.bridgeRoute = async () => {
   const secretWarning = state.bridge_on && state.relay_secret_set === false
     ? '<div class="card" style="border:1px solid var(--warn);margin-top:12px"><b>⚠ سکرت PHONE_RELAY_SECRET در Worker تنظیم نشده یا کوتاه‌تر از ۳۲ کاراکتر است؛ درخواست‌ها هنوز مستقیم می‌روند.</b></div>'
     : '';
+  const connection = await safe('/api/bridge/connection');
+  const q = connection && connection.queue;
+  const connectionCard = q ? card('وضعیت ارسال TikTok',
+    ((N(q.waiting) || N(q.stopped))
+      ? '<div class="card" style="border:1px solid var(--warn);margin-bottom:12px"><b>⚠ بعضی ویدیوها ارسال نشده‌اند.</b><div class="s">موردهای در انتظار خودکار دوباره امتحان می‌شوند. موردهای متوقف‌شده را از «تیک‌تاک - ارسال‌نشده» دوباره بفرست.</div></div>'
+      : '') +
+    '<div class="chips"><span class="chip">در انتظار تلاش دوباره: <b>' + N(q.waiting) + '</b></span>' +
+    '<span class="chip">متوقف‌شده: <b>' + N(q.stopped) + '</b></span></div>' +
+    '<div class="s" style="margin-top:12px">آخرین ارسال موفق: ' + E(fmt(q.last_sent_at)) + '<br>' +
+    'آخرین خطای ارسال: ' + E(q.last_error || '—') + ' · ' + E(fmt(q.last_error_at)) + '</div>'
+  ) : '';
   return card('مسیر ارتباط',
     '<div class="chips">' +
       '<span class="chip">مسیر فعلی: <b>' + (state.bridge_on ? 'Bridge' : 'مستقیم') + '</b></span>' +
@@ -208,7 +219,7 @@ V.bridgeRoute = async () => {
     'آخرین آزمایش موفق: ' + E(fmt(state.last_ok)) + '<br>' +
     'آخرین خطای اتصال: ' + E(fmt(state.last_error)) + '</div>' +
     warning + secretWarning
-  );
+  ) + connectionCard;
 };
 A.bridgeSave = async () => {
   const url = val('bridge_url').trim();
