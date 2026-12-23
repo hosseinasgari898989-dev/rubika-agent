@@ -583,6 +583,30 @@ async function retryTikTokBatch(env, h, body) {
   return h.json({ ok: true, queued: release, skipped });
 }
 
+// PV resend: only failures where nothing can have been posted (before send, or explicitly rejected).
+const SEND_FAILURE_SQL =
+  "SELECT q.id /* pv-resend */ FROM automation_queue q WHERE q.platform = 'tiktok' AND q.status = 'failed' " +
+  "AND COALESCE(q.last_error_code,'') NOT IN ('owner_rejected','needs_owner_review') " +
+  "AND (substr(q.last_error_code,1,9) = 'not_sent_' OR substr(q.last_error_code,1,16) = 'rubika_rejected_' " +
+  "OR EXISTS (SELECT 1 FROM delivery_attempts da WHERE da.item_id = q.id AND (substr(da.error_code,1,9) = 'not_sent_' OR substr(da.error_code,1,16) = 'rubika_rejected_'))) " +
+  "AND NOT EXISTS (SELECT 1 FROM delivery_attempts du WHERE du.item_id = q.id AND (du.status IN ('sent','uncertain','started') OR du.rubika_message_id IS NOT NULL)) " +
+  "AND NOT EXISTS (SELECT 1 FROM items i WHERE i.platform = q.platform AND i.external_id = q.external_id AND (i.status IN ('sent','sending','uncertain') OR i.sent_at IS NOT NULL OR i.rubika_message_id IS NOT NULL)) " +
+  "ORDER BY q.updated_at ASC LIMIT " + RETRY_BATCH_MAX;
+
+export async function listTikTokSendFailures(env) {
+  const found = await env.DB.prepare(SEND_FAILURE_SQL).all();
+  return (found?.results || []).map(row => String(row.id)).filter(id => QUEUE_ID_RE.test(id));
+}
+
+export async function resendTikTokSendFailures(env) {
+  const ids = await listTikTokSendFailures(env);
+  if (!ids.length) return { ok: true, queued: 0, skipped: 0 };
+  // No confirm_not_in_channel: anything with an unknown result is skipped.
+  const result = await retryTikTokBatch(env, { json: value => value }, { ids });
+  return { ok: result.ok === true, queued: (result.queued || []).length, skipped: (result.skipped || []).length };
+}
+
+
 export async function handleTikTokConsoleApi(request, env, h, sub, method) {
   if (method === "POST" && sub === "/tiktok-unsent/retry-batch") {
     const body = await request.clone().json().catch(() => null);
