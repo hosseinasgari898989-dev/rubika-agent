@@ -1,7 +1,7 @@
 {
   "candidate_pool_count": 77,
   "candidate_pool_size": 77,
-  "completed_at": "2026-12-23T21:04:05+00:00",
+  "completed_at": "2026-12-23T21:33:24+00:00",
   "discovered_candidate_count": 96,
   "duplicate_count": 0,
   "duplicate_within_report_count": 0,
@@ -33,34 +33,25 @@
     "smyxae": 6
   },
   "filter_rejected_count": 19,
-  "inserted_count": 2,
+  "inserted_count": 0,
   "invalid_count": 0,
   "mode": "metadata_only_no_download_no_publish",
   "queue_counts": {
-    "failed": 26,
+    "failed": 28,
     "processing": 0,
-    "queued": 3,
+    "queued": 1,
     "sent": 201,
     "sent_today": 4,
     "skipped": 54,
     "uncertain": 41,
     "usage_day": "2026-12-23"
   },
-  "queue_status": "enqueued",
-  "received_count": 2,
-  "report_generated_at": "2026-12-23T21:03:52.988422+00:00",
+  "queue_status": "no_new_candidates",
+  "received_count": 0,
+  "report_generated_at": "2026-12-23T21:33:16.243636+00:00",
   "schema_version": 1,
-  "selected_external_ids": [
-    "7722065308072054036",
-    "7722600983829728564"
-  ],
-  "selected_source_distribution": {
-    "meloaep_": 1,
-    "menezxl9": 1
-  },
-  "selected_urls": [
-    "https://www.tiktok.com/@meloaep_/video/7722065308072054036",
-    "https://www.tiktok.com/@menezxl9/video/7722600983829728564"
-  ],
-  "skipped_existing_count": 75
+  "selected_external_ids": [],
+  "selected_source_distribution": {},
+  "selected_urls": [],
+  "skipped_existing_count": 77
 }
