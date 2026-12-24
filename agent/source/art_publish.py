@@ -130,9 +130,17 @@ def _upload_once(upload_url: str, body: bytes, filename: str) -> str:
     return file_id
 
 
+# Delivery marks: the Worker may wait on three Rubika calls (10 s each), so 30 s is too tight.
+SLOW_MARK_PATHS = ("/api/dl/mark", "/api/song/mark")
+SLOW_MARK_TIMEOUT = 60
+
+
 def _api(env: dict, path: str, payload: dict) -> dict:
     base = env["AGENT_API_BASE_URL"].rstrip("/")
-    return _json_call(base + path, payload, {"Authorization": "Bearer " + env["AGENT_API_TOKEN"]})
+    headers = {"Authorization": "Bearer " + env["AGENT_API_TOKEN"]}
+    if path in SLOW_MARK_PATHS:
+        return _json_call(base + path, payload, headers, timeout=SLOW_MARK_TIMEOUT)
+    return _json_call(base + path, payload, headers)
 
 
 def _get_json(env: dict, path: str) -> dict:

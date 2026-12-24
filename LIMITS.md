@@ -90,6 +90,7 @@
 | تلاش آپلود در هر کار: دانلودر **۲** (اصلی و فشرده)، آهنگ **۲** (`Music` و `File`)؛ تست دوباره فقط **۱** | `agent/source/media_download.py`، تابع `process()`؛ `agent/source/song_download.py`، `_upload_audio()` | همان توابع را تغییر بده. |
 | پست عکسی (حداکثر ۱۰ عکس): اگر آپلود fail شود یا حالت «فقط لینک» باشد، برای هر عکس یک لینک موقت MEGA و همه در یک پیام | `agent/source/media_download.py`، `send_photo_links()`؛ `src/dl_api.js` | `MAX_PHOTOS` در `agent/source/media_photos.py` و سقف `10` در `src/dl_api.js` را با هم تغییر بده. |
 | لینک موقت آهنگ هم روی حساب `MEGA_DL` و حدود **۶۰ دقیقه** است | `src/song_api.js` (status `link`) | مقدار ۶۰ دقیقه را تغییر بده. |
+| مهلت GitHub Actions برای `/api/dl/mark` و `/api/song/mark`: **۶۰ ثانیه** (سایر درخواست‌ها **۳۰ ثانیه**)، چون Worker ممکن است چند درخواست ۱۰ ثانیه‌ای به روبیکا بزند | `agent/source/art_publish.py`، ثابت `SLOW_MARK_TIMEOUT` | مقدار ثابت را تغییر بده؛ نباید از انتظار Worker کمتر شود. |
 
 ## ثبت خطا (جدول `error_log`)
 
