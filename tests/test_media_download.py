@@ -388,7 +388,7 @@ class PhotoProcessTest(unittest.TestCase):
         result, calls = self._run(rubika)
         self.assertEqual(result, "sent_photos:2")
         self.assertEqual([m["status"] for m in self.rec.marks], ["sending", "done"])
-        self.assertEqual(self.rec.marks[1], {"id": 7, "status": "done", "file_id": "newfid", "no_cache": True})
+        self.assertEqual(self.rec.marks[1], {"id": 7, "status": "done", "file_id": "newfid", "no_cache": True, "upload_route": "direct"})
         methods = [c.args[1:] for c in calls]
         self.assertEqual(methods[0], ("requestSendFile", {"type": "Image"}))
         self.assertEqual(methods[2], ("sendFile", {"chat_id": "g0X", "file_id": "newfid", "reply_to_message_id": "m1"}))
@@ -399,10 +399,55 @@ class PhotoProcessTest(unittest.TestCase):
         self.assertEqual(result, "unavailable")
         self.assertEqual(self.rec.marks, [{"id": 7, "status": "failed", "error": "unavailable"}])
 
-    def test_photo_upload_failure_is_retryable(self):
+    def test_photo_upload_failure_without_mega_reports_link_failed(self):
         result, _calls = self._run(mock.Mock(side_effect=RuntimeError("x")))
-        self.assertTrue(result.startswith("upload_failed"))
-        self.assertEqual(self.rec.marks, [{"id": 7, "status": "failed", "error": "upload_failed"}])
+        self.assertEqual(result, "link_failed")
+        self.assertEqual([m["status"] for m in self.rec.marks], ["sending", "link_failed"])
+        self.assertEqual(self.rec.marks[1]["reason"], "upload_failed")
+
+    def _run_with_mega(self, rubika, item=ITEM, make=None):
+        def make_link(path, job_id, ext):
+            name = path.rsplit("/", 1)[-1]
+            return "https://mega.nz/file/AbCd1234#" + name, "/r/" + name
+        def fake_fetch(url, workdir, env):
+            return self._photos(workdir), ""
+        with mock.patch.object(md, "download", return_value=(None, None, "photo_post")), \
+                mock.patch.object(md.media_photos, "fetch_photos", fake_fetch), \
+                mock.patch.object(md, "_rubika", rubika), mock.patch.object(md.time, "sleep"), \
+                mock.patch.object(md.dl_mega_link, "configured", return_value=True), \
+                mock.patch.object(md.dl_mega_link, "ensure_megacmd", return_value=True), \
+                mock.patch.object(md.dl_mega_link, "login", return_value=True), \
+                mock.patch.object(md.dl_mega_link, "ensure_folders", return_value=True), \
+                mock.patch.object(md.dl_mega_link, "logout"), \
+                mock.patch.object(md.dl_mega_link, "delete_if_present") as delete, \
+                mock.patch.object(md.dl_mega_link, "make_link", side_effect=make or make_link):
+            return md.process(ENV, item), delete
+
+    def test_photo_upload_failure_posts_one_link_per_picture(self):
+        result, _ = self._run_with_mega(mock.Mock(side_effect=RuntimeError("x")))
+        self.assertEqual(result, "sent_link")
+        self.assertEqual([m["status"] for m in self.rec.marks], ["sending", "link"])
+        self.assertEqual(len(self.rec.marks[1]["links"]), 2)
+        self.assertEqual(self.rec.marks[1]["upload_failed"], True)
+
+    def test_photo_link_only_mode_never_uploads(self):
+        rubika = mock.Mock()
+        result, _ = self._run_with_mega(rubika, item=dict(ITEM, upload_mode={"direct": "link"}))
+        self.assertEqual(result, "sent_link")
+        rubika.assert_not_called()
+        self.assertEqual(self.rec.marks[1]["reason"], "link_mode")
+
+    def test_photo_first_send_rejection_becomes_links(self):
+        rubika = mock.Mock(side_effect=[{"upload_url": "https://up"}, {"upload_url": "https://up"}, RuntimeError("no")])
+        result, _ = self._run_with_mega(rubika)
+        self.assertEqual(result, "sent_link")
+        self.assertEqual([m["status"] for m in self.rec.marks], ["sending", "link"])
+
+    def test_photo_partial_link_failure_removes_uploaded_files(self):
+        made = [("https://mega.nz/file/x", "/r/one"), RuntimeError("quota")]
+        result, delete = self._run_with_mega(mock.Mock(side_effect=TimeoutError()), make=made)
+        self.assertEqual(result, "link_failed")
+        delete.assert_called_once_with("/r/one")
 
     def test_photo_send_failure_is_uncertain(self):
         rubika = mock.Mock(side_effect=[{"upload_url": "https://up"}, {"upload_url": "https://up"}, {"message_id": "a"}, RuntimeError("t")])

@@ -15,7 +15,7 @@ from agent.storage.mega import MegaStorage
 ROOT = "/Rubika-Agent"
 TMP_DIR = "tmp-links"
 REMOTE_RE = re.compile(
-    r"^/Rubika-Agent/tmp-links/(?:dl[0-9]{1,9}-[0-9a-f]{8}\.mp4|sg[0-9]{1,9}-[0-9a-f]{8}\.(?:mp3|m4a|aac|ogg|opus|wav|flac))$")
+    r"^/Rubika-Agent/tmp-links/(?:dl[0-9]{1,9}-[0-9a-f]{8}\.(?:mp4|jpg|jpeg|png|webp)|sg[0-9]{1,9}-[0-9a-f]{8}\.(?:mp3|m4a|aac|ogg|opus|wav|flac))$")
 DEB_URL = "https://mega.nz/linux/repo/xUbuntu_24.04/amd64/megacmd-xUbuntu_24.04_amd64.deb"
 
 

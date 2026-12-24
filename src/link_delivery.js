@@ -1,6 +1,6 @@
 // Temporary MEGA links (downloader and song finder): validation, texts and delivery.
 export const LINK_URL_RE = /^https:\/\/mega\.(?:nz|io)\/file\/[A-Za-z0-9_-]{6,16}#[A-Za-z0-9_-]{20,80}$/;
-export const DL_REMOTE_RE = /^\/Rubika-Agent\/tmp-links\/dl[0-9]{1,9}-[0-9a-f]{8}\.mp4$/;
+export const DL_REMOTE_RE = /^\/Rubika-Agent\/tmp-links\/dl[0-9]{1,9}-[0-9a-f]{8}\.(?:mp4|jpg|jpeg|png|webp)$/;
 export const SONG_REMOTE_RE = /^\/Rubika-Agent\/tmp-links\/sg[0-9]{1,9}-[0-9a-f]{8}\.(?:mp3|m4a|aac|ogg|opus|wav|flac)$/;
 export const LINK_REASONS = ["over_limit", "bridge_limit", "upload_failed", "link_mode"];
 

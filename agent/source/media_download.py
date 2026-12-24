@@ -217,6 +217,10 @@ def send_photos(env: dict, item: dict, url: str, workdir: str, mark) -> str:
         mark({"status": "failed", "error": error or "download_failed"})
         return error or "download_failed"
     token = env["RUBIKA_TOKEN"]
+    route = current_route()
+    mode = (item.get("upload_mode") or {}).get(route, "direct")
+    if mode == "link":
+        return send_photo_links(env, item, paths, mark, "link_mode")
     uploaded = []
     try:
         for path in paths:
@@ -224,24 +228,56 @@ def send_photos(env: dict, item: dict, url: str, workdir: str, mark) -> str:
                 body = handle.read()
             upload_url = _rubika(token, "requestSendFile", {"type": "Image"}).get("upload_url")
             uploaded.append(_upload(str(upload_url), body, os.path.basename(path)))
-    except Exception as exc:  # nothing was posted yet, so the member may retry
-        mark({"status": "failed", "error": "upload_failed"})
-        return "upload_failed:" + type(exc).__name__
+    except Exception as exc:  # nothing was posted yet: temporary MEGA links are safe
+        print("dl_upload_failed", type(exc).__name__, flush=True)
+        return send_photo_links(env, item, paths, mark, "upload_failed", route=route)
     if not mark({"status": "sending"}).get("updated"):
         return "job_no_longer_running"
     for index, file_id in enumerate(uploaded):
         try:
             _rubika(token, "sendFile", {"chat_id": item["chat_id"], "file_id": file_id, "reply_to_message_id": item["reply_mid"]})
-        except Exception as exc:  # some pictures may already be posted: never retry automatically
-            mark({"status": "uncertain"})
+        except Exception as exc:
+            if index == 0 and isinstance(exc, RuntimeError):  # explicit rejection of the first picture: nothing is posted
+                return send_photo_links(env, item, paths, mark, "upload_failed", sending=True, route=route)
+            mark({"status": "uncertain"})  # some pictures may already be posted: never retry automatically
             return "send_uncertain:" + type(exc).__name__
         if index + 1 < len(uploaded):
             time.sleep(1)
     try:
-        mark({"status": "done", "file_id": uploaded[0], "no_cache": True})
+        mark({"status": "done", "file_id": uploaded[0], "no_cache": True, "upload_route": route})
     except Exception:
         return "sent_mark_failed"
     return "sent_photos:%d" % len(uploaded)
+
+
+def send_photo_links(env: dict, item: dict, paths: list, mark, reason: str, sending: bool = False, route: str | None = None) -> str:
+    """One temporary MEGA link per picture, all posted by the Worker in one new reply."""
+    if not sending and not mark({"status": "sending"}).get("updated"):
+        return "job_no_longer_running"
+    outcome = {"upload_failed": True, "upload_route": route} if reason == "upload_failed" and route else {}
+    links = []
+    try:
+        if not (dl_mega_link.configured(env) and dl_mega_link.ensure_megacmd()
+                and dl_mega_link.login(env) and dl_mega_link.ensure_folders()):
+            raise RuntimeError("mega_unavailable")
+        for path in paths:
+            ext = os.path.splitext(path)[1].lower()
+            url, remote = dl_mega_link.make_link(path, int(item["id"]), ext=ext)
+            links.append({"url": url, "remote_path": remote})
+        mark({"status": "link", "links": links, "ttl_minutes": 60, "reason": reason, **outcome})
+    except Exception as exc:
+        for link in links:
+            dl_mega_link.delete_if_present(link["remote_path"])
+        print("dl_link_failed", type(exc).__name__, flush=True)
+        error_log.report("dl", "mega_link", exc, job_id=item.get("id"))
+        try:
+            mark({"status": "link_failed", "reason": reason, **outcome})
+        except Exception:
+            pass
+        return "link_failed"
+    finally:
+        dl_mega_link.logout()
+    return "sent_link"
 
 
 def upload_video(token: str, path: str) -> str:

@@ -99,16 +99,19 @@ export async function handleDlApi(request, env) {
       return json({ ok: true, updated: true });
     }
     if (status === "link") {
-      const linkUrl = typeof body.url === "string" ? body.url : "";
-      const remote = typeof body.remote_path === "string" ? body.remote_path : "";
+      // one link for a video, up to 10 for the pictures of a photo post
+      const links = Array.isArray(body.links) ? body.links : [{ url: body.url, remote_path: body.remote_path }];
+      const valid = (l) => typeof l?.url === "string" && typeof l?.remote_path === "string" && LINK_URL_RE.test(l.url) && DL_REMOTE_RE.test(l.remote_path);
       const ttl = Math.min(120, Math.max(10, Number(body.ttl_minutes) || 60));
-      if (!LINK_URL_RE.test(linkUrl) || !DL_REMOTE_RE.test(remote)) return json({ ok: false, error: "bad_request" }, 400);
+      if (!links.length || links.length > 10 || !links.every(valid)) return json({ ok: false, error: "bad_request" }, 400);
       const row = await env.DB.prepare("UPDATE dl_jobs SET status = 'done', done_at = ? WHERE id = ? AND status = 'sending' RETURNING chat_id, status_mid, reply_mid").bind(now, id).first();
       if (!row) return json({ ok: true, updated: false });
-      await env.DB.prepare("INSERT INTO dl_links (job_id, remote_path, expires_at) VALUES (?, ?, ?)").bind(id, remote, now + ttl * 60000).run();
+      for (const link of links) {
+        await env.DB.prepare("INSERT INTO dl_links (job_id, remote_path, expires_at) VALUES (?, ?, ?)").bind(id, link.remote_path, now + ttl * 60000).run();
+      }
       if (body.upload_failed === true) await recordUpload(env, "dl", body.upload_route, false, now);
       const reason = LINK_REASONS.includes(body.reason) ? body.reason : "upload_failed";
-      const linkMid = await deliverLink(env, rb, row, linkText("dl", reason, linkUrl));
+      const linkMid = await deliverLink(env, rb, row, linkText("dl", reason, links.map((l) => l.url).join("\n")));
       await env.DB.prepare("UPDATE dl_jobs SET status_mid = ? WHERE id = ?").bind(linkMid, id).run();
       return json({ ok: true, updated: true });
     }
@@ -157,7 +160,9 @@ export async function handleDlApi(request, env) {
       if (link.kind === "song") await ensureSongTables(env);
       const table = link.kind === "song" ? "song_jobs" : "dl_jobs";
       const job = await env.DB.prepare("SELECT chat_id, status_mid, reply_mid FROM " + table + " WHERE id = ?").bind(link.job_id).first();
-      await editStatus(env, job, EXPIRED_TEXT);
+      // several pictures share one message: announce the expiry once, with the last link
+      const left = await env.DB.prepare("SELECT COUNT(*) AS c FROM dl_links WHERE deleted_at IS NULL AND job_id = ? AND kind = ?").bind(link.job_id, link.kind).first();
+      if (!left?.c) await editStatus(env, job, EXPIRED_TEXT);
     }
     return json({ ok: true, updated: Boolean(link) });
   }

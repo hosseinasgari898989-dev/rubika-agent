@@ -83,6 +83,25 @@ const URL_OK = "https://mega.nz/file/AbCd1234#" + "a".repeat(32);
   await handleDlApi(req("/api/dl/expired_done", { id: link.id }), env);
   assert.equal(sent("editMessageText").at(-1).body.message_id, "link-msg");
 }
+// A photo post: several links in one reply, one expiry note after the last link is deleted.
+{
+  const env = await fresh();
+  const id = Number(env.DB.db.prepare("INSERT INTO dl_jobs(key,platform,canonical,needs_resolve,chat_id,reply_mid,status_mid,sender,status,created_at) VALUES('ig:ABCDE12345','instagram','https://www.instagram.com/p/ABCDE12345/',0,'g1','55','st-1','u1','sending',?)").run(Date.now()).lastInsertRowid);
+  const link = (n, ext) => ({ url: URL_OK.replace("AbCd1234", "AbCd000" + n), remote_path: "/Rubika-Agent/tmp-links/dl" + id + "-0123abc" + n + "." + ext });
+  const mark = async (links) => handleDlApi(req("/api/dl/mark", { id, status: "link", links, reason: "upload_failed" }), env);
+  assert.equal((await mark([])).status, 400);
+  assert.equal((await mark([link(1, "jpg"), link(2, "exe")])).status, 400);
+  assert.equal((await mark([link(1, "jpg"), link(2, "webp")])).status, 200);
+  assert.equal(sent("sendMessage").length, 1);
+  assert.ok(sent("sendMessage")[0].body.text.includes(link(1, "jpg").url) && sent("sendMessage")[0].body.text.includes(link(2, "webp").url));
+  env.DB.db.exec("UPDATE dl_links SET expires_at = 0");
+  const rows = env.DB.db.prepare("SELECT id FROM dl_links ORDER BY id").all();
+  assert.equal(rows.length, 2);
+  await handleDlApi(req("/api/dl/expired_done", { id: rows[0].id }), env);
+  assert.equal(sent("editMessageText").length, 0);
+  await handleDlApi(req("/api/dl/expired_done", { id: rows[1].id }), env);
+  assert.equal(sent("editMessageText").length, 1);
+}
 // Failures after identification tell the song name; a new error code has its own text.
 {
   const env = await fresh();
