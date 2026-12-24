@@ -13,7 +13,7 @@ import urllib.request
 import uuid
 from datetime import datetime, timezone
 
-from agent.common import rubika_route
+from agent.common import error_log, rubika_route
 
 RUBIKA_API = "https://botapi.rubika.ir/v3"
 USERNAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]{2,31}$")
@@ -57,9 +57,13 @@ def _json_call(url: str, payload: dict, headers: dict | None = None, timeout: in
 
 def _rubika(token: str, method: str, payload: dict) -> dict:
     url, extra = rubika_route.api_request(token, method)
-    data = _json_call(url, payload, extra, timeout=90) if extra else _json_call(url, payload)
-    if data.get("status") != "OK":
-        raise RuntimeError("rubika_" + method + "_" + str(data.get("status_det") or data.get("status"))[:40])
+    try:
+        data = _json_call(url, payload, extra, timeout=90) if extra else _json_call(url, payload)
+        if data.get("status") != "OK":
+            raise RuntimeError("rubika_" + method + "_" + str(data.get("status_det") or data.get("status"))[:40])
+    except Exception as exc:
+        error_log.report("rubika", method, exc)
+        raise
     return data.get("data") or {}
 
 
@@ -102,6 +106,14 @@ def to_png(body: bytes) -> bytes:
 
 
 def _upload(upload_url: str, body: bytes, filename: str) -> str:
+    try:
+        return _upload_once(upload_url, body, filename)
+    except Exception as exc:
+        error_log.report("rubika", "upload_file", exc, size=len(body))
+        raise
+
+
+def _upload_once(upload_url: str, body: bytes, filename: str) -> str:
     boundary = "----art" + uuid.uuid4().hex
     mime = mimetypes.guess_type(filename)[0] or "image/jpeg"
     head = ("--" + boundary + '\r\nContent-Disposition: form-data; name="file"; filename="' + filename
@@ -114,7 +126,7 @@ def _upload(upload_url: str, body: bytes, filename: str) -> str:
         result = json.loads(response.read(1024 * 1024).decode("utf-8"))
     file_id = (result.get("data") or {}).get("file_id")
     if not isinstance(file_id, str) or not file_id:
-        raise RuntimeError("upload_no_file_id")
+        raise RuntimeError("upload_no_file_id_" + str(result.get("status_det") or result.get("status") or "")[:40])
     return file_id
 
 

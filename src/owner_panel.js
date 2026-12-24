@@ -1,5 +1,6 @@
 // Owner panel on Cloudflare (stage 1): instant Rubika webhook, owner claim, menu, live screens.
 // Heavy work (video, edits, YouTube) stays on GitHub Actions; this module never runs shell or publishes.
+import { logRubikaFailure } from "./error_log.js";
 import { homeSummary } from "./panel_screens.js";
 import { isScreenIdExt as isScreenId, buildScreenExt as buildScreen, HOME_ROWS_EXT as HOME_ROWS } from "./panel_screens_ext.js";
 import { isSettingsId, applySettingsAction, settingsScreen } from "./panel_settings.js";
@@ -357,9 +358,10 @@ async function rubika(env, method, payload, { skipFreshnessCheck = false } = {})
   if (method !== "deleteMessage" && !skipFreshnessCheck) await assertPanelEventCurrent(env);
   if (timing) timing.rubika_calls += 1;
   let res;
+  let route;
   const requestStartedAt = performance.now();
   try {
-    const route = await rubikaRoute(env);
+    route = await rubikaRoute(env);
     const headers = { "content-type": "application/json", ...(route.secret ? { "x-relay-secret": route.secret } : {}) };
     res = await fetch(route.base + "/" + env.RUBIKA_TOKEN + "/" + method, {
       method: "POST", headers,
@@ -367,6 +369,7 @@ async function rubika(env, method, payload, { skipFreshnessCheck = false } = {})
     });
   } catch (error) {
     if (error instanceof PanelError) throw error;
+    await logRubikaFailure(env, "panel", methodName, { route, error });
     if (error && (error.name === "TimeoutError" || error.name === "AbortError")) {
       throw new PanelError("rubika_" + methodName + "_timeout");
     }
@@ -382,6 +385,7 @@ async function rubika(env, method, payload, { skipFreshnessCheck = false } = {})
     const statusCode = res.ok
       ? String(data && data.status || "bad").toLowerCase().replace(/[^a-z0-9_-]/g, "_").slice(0, 30)
       : "http_" + res.status;
+    await logRubikaFailure(env, "panel", methodName, { route, res, data });
     throw new PanelError("rubika_" + methodName + "_" + statusCode);
   }
   if (method !== "deleteMessage" && !skipFreshnessCheck) {

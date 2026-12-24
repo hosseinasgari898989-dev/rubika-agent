@@ -1,0 +1,36 @@
+// Temporary MEGA links (downloader and song finder): validation, texts and delivery.
+export const LINK_URL_RE = /^https:\/\/mega\.(?:nz|io)\/file\/[A-Za-z0-9_-]{6,16}#[A-Za-z0-9_-]{20,80}$/;
+export const DL_REMOTE_RE = /^\/Rubika-Agent\/tmp-links\/dl[0-9]{1,9}-[0-9a-f]{8}\.(?:mp4|jpg|jpeg|png|webp)$/;
+export const SONG_REMOTE_RE = /^\/Rubika-Agent\/tmp-links\/sg[0-9]{1,9}-[0-9a-f]{8}\.(?:mp3|m4a|aac|ogg|opus|wav|flac)$/;
+export const LINK_REASONS = ["over_limit", "bridge_limit", "upload_failed", "link_mode"];
+
+const TAIL = "\n⌛ لینک موقت است و حدود ۱ ساعت بعد حذف می‌شود.";
+const HEAD = {
+  dl: {
+    over_limit: "📥 حجم ویدیو از حد ارسال مستقیم روبیکا بیشتر است؛ از این لینک دانلود کن:",
+    bridge_limit: "📥 حجم ویدیو از سقف ارسال از طریق پل (۱۰ مگابایت) بیشتر است؛ از این لینک دانلود کن:",
+    upload_failed: "📥 آپلود در روبیکا انجام نشد؛ از این لینک دانلود کن:",
+    link_mode: "📥 آپلود روبیکا فعلاً مشکل دارد؛ از این لینک دانلود کن:",
+  },
+  song: {
+    over_limit: "🎵 فایل آهنگ از حد ارسال روبیکا بزرگ‌تر است؛ از این لینک دانلود کن:",
+    bridge_limit: "🎵 فایل آهنگ از سقف ارسال از طریق پل بزرگ‌تر است؛ از این لینک دانلود کن:",
+    upload_failed: "🎵 آپلود آهنگ در روبیکا انجام نشد؛ از این لینک دانلود کن:",
+    link_mode: "🎵 آپلود روبیکا فعلاً مشکل دارد؛ از این لینک دانلود کن:",
+  },
+};
+export const linkText = (kind, reason, url, caption = "") =>
+  (caption ? caption + "\n\n" : "") + HEAD[kind][LINK_REASONS.includes(reason) ? reason : "upload_failed"] + "\n" + url + TAIL;
+
+// A NEW reply to the member's request, then the status message is removed. Returns the message id that now
+// holds the link (used later for the "expired" note). If the reply fails, the status message shows the link.
+export async function deliverLink(env, rb, row, text) {
+  const sent = await rb(env, "sendMessage", { chat_id: row.chat_id, text, reply_to_message_id: String(row.reply_mid) });
+  if (sent.ok) {
+    if (row.status_mid) await rb(env, "deleteMessage", { chat_id: row.chat_id, message_id: String(row.status_mid) });
+    const mid = sent.data?.data?.message_id;
+    return mid ? String(mid) : null;
+  }
+  if (row.status_mid) await rb(env, "editMessageText", { chat_id: row.chat_id, message_id: String(row.status_mid), text }); // an edit, never a second send
+  return row.status_mid ? String(row.status_mid) : null;
+}

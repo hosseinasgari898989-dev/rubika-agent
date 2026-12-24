@@ -12,11 +12,16 @@ import { settleStuckSending } from "./dl_intake.js";
 import { cleanupCaches } from "./cache_cleanup.js";
 import { handleBridgeIn } from "./bridge_api.js";
 import { processBridgeUpdate } from "./owner_panel.js";
+import { handleErrorLogApi, logError } from "./error_log.js";
 
 export default {
   async fetch(request, env, ctx) {
     try {
       const pathname = new URL(request.url).pathname;
+      if (pathname === "/api/errlog") {
+        const logResponse = await handleErrorLogApi(request, env);
+        if (logResponse) return logResponse;
+      }
       if (pathname.startsWith("/api/dl/")) {
         const dlResponse = await handleDlApi(request, env);
         if (dlResponse) return dlResponse;
@@ -46,22 +51,25 @@ export default {
           return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "content-type": "application/json" } });
         }
       }
-    } catch { /* never block the normal panel */ }
+    } catch (error) { /* never block the normal panel */
+      await logError(env, { source: "worker", feature: "worker", stage: "request", error: error?.name });
+    }
     return base.fetch(request, env, ctx);
   },
   scheduled: async (controller, env, ctx) => {
     try {
       return await base.scheduled(controller, env, ctx);
     } finally {
-      const guard = runD1Guard(env).catch(() => {});
+      const failed = (stage) => (error) => logError(env, { source: "worker", feature: "cron", stage, error: error?.name, detail: error?.message });
+      const guard = runD1Guard(env).catch(failed("d1_guard"));
       if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(guard); else await guard;
-      const questions = expirePendingQuestions(env).catch(() => {});
+      const questions = expirePendingQuestions(env).catch(failed("questions"));
       if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(questions); else await questions;
-      const stuckSending = settleStuckSending(env).catch(() => {});
+      const stuckSending = settleStuckSending(env).catch(failed("stuck_sending"));
       if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(stuckSending); else await stuckSending;
-      const cleanup = runDlLinkCleanupDispatch(env).catch(() => {});
+      const cleanup = runDlLinkCleanupDispatch(env).catch(failed("link_cleanup"));
       if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(cleanup); else await cleanup;
-      const caches = cleanupCaches(env).catch(() => {});
+      const caches = cleanupCaches(env).catch(failed("caches"));
       if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(caches); else await caches;
     }
   },

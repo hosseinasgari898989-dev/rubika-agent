@@ -79,7 +79,9 @@ const screensExtSource = fs.readFileSync(path.join(root, "src/panel_screens_ext.
 const screensExtModuleUrl = dataModuleUrl(screensExtSource);
 const rubikaBaseModuleUrl = dataModuleUrl(fs.readFileSync(path.join(root, "src/rubika_base.js"), "utf8"));
 const botPowerModuleUrl = dataModuleUrl(fs.readFileSync(path.join(root, "src/bot_power.js"), "utf8"));
+const errorLogModuleUrl = dataModuleUrl(fs.readFileSync(path.join(root, "src/error_log.js"), "utf8"));
 const panelSource = fs.readFileSync(path.join(root, "src/owner_panel.js"), "utf8")
+  .replace('from "./error_log.js";', 'from "' + errorLogModuleUrl + '";')
   .replace('from "./rubika_base.js";', 'from "' + rubikaBaseModuleUrl + '";')
   .replace('from "./panel_screens.js";', 'from "' + screensModuleUrl + '";')
   .replace('from "./panel_screens_ext.js";', 'from "' + screensExtModuleUrl + '";')

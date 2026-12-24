@@ -14,7 +14,8 @@ from agent.storage.mega import MegaStorage
 
 ROOT = "/Rubika-Agent"
 TMP_DIR = "tmp-links"
-REMOTE_RE = re.compile(r"^/Rubika-Agent/tmp-links/dl[0-9]{1,9}-[0-9a-f]{8}\.mp4$")
+REMOTE_RE = re.compile(
+    r"^/Rubika-Agent/tmp-links/(?:dl[0-9]{1,9}-[0-9a-f]{8}\.(?:mp4|jpg|jpeg|png|webp)|sg[0-9]{1,9}-[0-9a-f]{8}\.(?:mp3|m4a|aac|ogg|opus|wav|flac))$")
 DEB_URL = "https://mega.nz/linux/repo/xUbuntu_24.04/amd64/megacmd-xUbuntu_24.04_amd64.deb"
 
 
@@ -35,6 +36,10 @@ def ensure_megacmd(runner=subprocess.run, which=shutil.which) -> bool:
     except (OSError, subprocess.SubprocessError):
         return False
     return bool(which("mega-login") and which("mega-put"))
+
+
+def configured(env: dict) -> bool:
+    return bool(env.get("MEGA_DL_EMAIL") and env.get("MEGA_DL_PASSWORD"))
 
 
 def login(env: dict, runner=subprocess.run) -> bool:
@@ -70,11 +75,11 @@ def ensure_folders(runner=subprocess.run) -> bool:
     except (OSError, subprocess.SubprocessError):
         return False
 
-def make_link(local_path: str | Path, job_id: int, storage=None) -> tuple[str, str]:
+def make_link(local_path: str | Path, job_id: int, storage=None, prefix: str = "dl", ext: str = ".mp4") -> tuple[str, str]:
     """Uploads the file under a unique name to /Rubika-Agent/tmp-links and returns (public_url, remote_path)."""
     storage = storage or MegaStorage(root=ROOT)
     source = Path(local_path)
-    unique = source.with_name("dl%d-%s.mp4" % (int(job_id), secrets.token_hex(4)))
+    unique = source.with_name("%s%d-%s%s" % (prefix, int(job_id), secrets.token_hex(4), ext))
     source.replace(unique)
     remote = storage.upload(unique, TMP_DIR)
     try:
@@ -89,7 +94,7 @@ def make_link(local_path: str | Path, job_id: int, storage=None) -> tuple[str, s
 
 
 def delete_if_present(remote_path: str, storage=None) -> str:
-    """Returns 'deleted' or 'missing'. Only files this module created (tmp-links/dl<job>-<hex>.mp4) are ever touched."""
+    """Returns 'deleted' or 'missing'. Only files this module created (tmp-links/dl<job>-<hex>.mp4, sg<job>-<hex>.<audio>) are ever touched."""
     if not REMOTE_RE.fullmatch(remote_path):
         raise ValueError("remote_path_not_allowed")
     storage = storage or MegaStorage(root=ROOT)

@@ -21,6 +21,8 @@ jobs:
       PHONE_RELAY_SECRET: ${{ secrets.PHONE_RELAY_SECRET }}
       YT_COOKIES: ${{ secrets.YT_COOKIES }}
       SONG_DIAG: "1"
+      MEGA_DL_EMAIL: ${{ secrets.MEGA_DL_EMAIL }}
+      MEGA_DL_PASSWORD: ${{ secrets.MEGA_DL_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -49,3 +51,10 @@ jobs:
         run: node --version
       - name: Find and send songs
         run: python -m agent.source.song_download
+      - name: Record failure in the error log
+        if: failure()
+        continue-on-error: true
+        env:
+          AGENT_API_BASE_URL: https://rubika-agent.h98609294.workers.dev
+          AGENT_API_TOKEN: ${{ secrets.AGENT_API_TOKEN }}
+        run: python3 -m agent.common.error_log workflow_failed

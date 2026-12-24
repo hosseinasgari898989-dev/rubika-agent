@@ -14,6 +14,7 @@ export const RETENTION = [
   { table: "owner_console_updates", column: "created_at", days: 30 },
   { table: "panel_events", column: "created_at", days: 14 },
   { table: "ai_usage_daily", column: "usage_day", days: 90 },
+  { table: "error_log", column: "created_at", days: 14 },
 ];
 
 const getState = async (env, key) => (await env.DB.prepare("SELECT value FROM panel_state WHERE key = ?").bind(key).first())?.value ?? "";

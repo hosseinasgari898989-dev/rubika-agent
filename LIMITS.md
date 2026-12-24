@@ -7,7 +7,7 @@
 | مسیر Bridge روبیکا: پیش‌فرض مستقیم؛ cache مسیر در Worker **۳۰ ثانیه**؛ خواندن `bridge_on` و `bridge_url` از `panel_state` حداکثر یک‌بار در هر ۳۰ ثانیه برای هر نمونهٔ Worker | `src/rubika_base.js`، ثابت `CACHE_MS`؛ `agent/common/rubika_route.py`، ثابت `CACHE_SECONDS` | مقدار هر دو ثابت را هماهنگ تغییر بده. |
 | ثبت آخرین مشاهدهٔ گوشی (`phone_last_seen`): حداکثر هر **۵ دقیقه** یک D1 write؛ تغییر تنظیمات Bridge فقط هنگام تغییر واقعی نوشته می‌شود (به‌همراه یک ردیف audit)؛ کلیدها در `panel_state`: `bridge_on`، `bridge_url`، `bot_kind`، `phone_last_seen`؛ جدول جدید D1 ساخته نمی‌شود؛ `PHONE_RELAY_SECRET` فقط در Cloudflare Secret و GitHub Secret؛ هشدار «گوشی در دسترس نیست» در کنسول بعد از **۱۰ دقیقه** بی‌خبری؛ مسیر heartbeat فقط با PHONE_RELAY_SECRET کار می‌کند (POST /api/bridge/heartbeat) | `src/bridge_api.js`، ثابت `PHONE_SEEN_WRITE_MS` | مقدار `PHONE_SEEN_WRITE_MS` را تغییر بده. |
 | سقف لینک موقت MEGA: پیش‌فرض **۳۰۰۰ MB** و سقف سخت **۳۰۰۰ MB** | `agent/source/media_download.py`، تابع `link_bytes()`؛ متغیر `RUBIKA_DL_LINK_MAX_MB` | مقدار Repository Variable با همین نام را تغییر بده. برای تغییر سقف سخت یا پیش‌فرض، عددهای `3000` در تابع `link_bytes()` را هم هماهنگ تغییر بده. |
-| حساب لینک‌های موقت دانلود: پوشهٔ `/Rubika-Agent/tmp-links` روی حساب دوم به‌صورت خودکار ساخته می‌شود؛ اگر حساب دوم مشکل داشته باشد یا ساخت لینک ناموفق شود، عضو پیام `link_unavailable` می‌گیرد؛ اگر ارسال مستقیم پیش از مرحلهٔ لینک شکست خورده باشد، دلیل `send_failed` ثبت می‌شود؛ سقف فضا و ترافیک را مالک از داشبورد MEGA بررسی کند | `agent/source/dl_mega_link.py`، تابع `ensure_folders()`؛ `agent/source/media_download.py`، تابع `send_link()`؛ `agent/source/dl_link_cleanup.py`، تابع `run()` | secretهای `MEGA_DL_EMAIL` و `MEGA_DL_PASSWORD` را در GitHub Settings جایگزین کن. |
+| حساب لینک‌های موقت دانلود: پوشهٔ `/Rubika-Agent/tmp-links` روی حساب دوم به‌صورت خودکار ساخته می‌شود؛ همین حساب `MEGA_DL` برای لینک موقت آهنگ هم استفاده می‌شود؛ دلیل‌های ارسال لینک `over_limit`، `bridge_limit`، `upload_failed` و `link_mode` هستند؛ سقف فضا و ترافیک را مالک از داشبورد MEGA بررسی کند | `agent/source/dl_mega_link.py`، تابع `ensure_folders()`؛ `agent/source/media_download.py`، تابع `send_link()`؛ `agent/source/dl_link_cleanup.py`، تابع `run()` | secretهای `MEGA_DL_EMAIL` و `MEGA_DL_PASSWORD` را در GitHub Settings جایگزین کن. |
 | حداکثر مدت ویدیو: پیش‌فرض **۱۰ دقیقه**؛ بازهٔ مجاز **۱ تا ۱۸۰ دقیقه** | `agent/source/media_download.py`، تابع `max_duration()`؛ متغیر `RUBIKA_DL_MAX_MIN` | مقدار Repository Variable را تغییر بده. برای بازه‌ای خارج از ۱ تا ۱۸۰ دقیقه، حدهای `max()` و `min()` در `max_duration()` باید تغییر کنند. |
 | مهلت اجرای دانلود yt-dlp: **۱۸۰۰ ثانیه** | `agent/source/media_download.py`، تابع `download()`، آرگومان `timeout=1800` در `subprocess.run` | مقدار آرگومان `timeout` همان فراخوانی را تغییر بده. |
 | مهلت فشرده‌سازی ffmpeg: **۳۰۰ ثانیه** | `agent/source/media_download.py`، تابع `compress_video()`، آرگومان `timeout=300` | مقدار آرگومان `timeout` در همان تابع را تغییر بده؛ این مهلت مستقل از timeout دانلود است. |
@@ -80,3 +80,22 @@
 | workflowهایی که `secrets.RUBIKA_TOKEN` دارند (به‌جز `ci.yml`) باید در همان env هر سه مورد `PHONE_RELAY_SECRET`، `AGENT_API_TOKEN` و `AGENT_API_BASE_URL` را داشته باشند؛ در غیر این‌صورت مسیر همیشه مستقیم می‌ماند | `.github/workflows/*.yml` | تست `tests/test_workflow_bridge_env.py` این قاعده را کنترل می‌کند. |
 | وقتی پل روشن است، Worker هر درخواست به روبیکا را کوتاه‌تر از relay منتظر می‌ماند: توابع `rb` در فایل‌های `src/` حداکثر **۱۰ ثانیه** و تابع `rubika()` پنل مالک حداکثر **۱۲ ثانیه**، در حالی که relay تا **۶۰ ثانیه** صبر می‌کند. اگر Worker زودتر قطع کند، نتیجه نامعلوم است و ارسال دوباره انجام نمی‌شود؛ ممکن است پیام رسیده باشد ولی Worker خطا ببیند | `src/dl_intake.js`، `src/song_intake.js`، `src/art_intake.js`، `src/art_api.js`، `src/dl_api.js` (تابع `rb`) و `src/owner_panel.js` (تابع `rubika`) | مقدار `AbortSignal.timeout` را در هر فایل تغییر بده؛ قانون «نتیجهٔ نامعلوم هرگز دوباره ارسال نشود» را نگه دار. |
 | در حالت پل از طریق `/bridge/in` کار می‌کند: دانلودر گروه (`/ <لینک>`)، آهنگ `//`، پاسخ متنی به سؤال کیفیت و بله/نه، دستورهای آرت، دستورهای PV مالک مثل `/دانلود` و `/آهنگ`، پنل متنی مالک. کار نمی‌کند: دکمه‌های شیشه‌ای (تأیید/رد آرت، انتشار Mob X)، چون `getUpdates` فشردن دکمه را نمی‌دهد؛ بازبینی TikTok با کنسول وب یا `/review` کار می‌کند. ضد‌تکرار: webhook و پل از همان کلیدهای `firstSeen` در `panel_events` استفاده می‌کنند، پس یک پیام دوبار پردازش نمی‌شود | `src/worker_entry.js` (مسیر `/bridge/in`)، `src/art_intake.js` (`handleArtBody`)، `src/bridge_api.js` (`handleBridgeIn`) | تست `tests/bridge_in_check.mjs` رفتار را کنترل می‌کند. هر رویداد پل یک خواندن اضافهٔ D1 برای کش مسیر (rubikaRoute) دارد چون env.DB در پنل مالک برای هر رویداد یک Proxy جدید است. |
+
+## ارسال هوشمند (دانلودر و آهنگ)
+
+| محدودیت | محل در کد | چطور عوض شود |
+|---|---|---|
+| بعد از **۲ کار ناموفق پشت‌سرهم** در آپلود، حالت «فقط لینک» (جدا برای دانلودر و آهنگ، و جدا برای مسیر مستقیم و پل). فایل بزرگ‌تر از حد و نتیجهٔ نامعلوم شمرده نمی‌شود | `src/upload_mode.js`، `FAILS_TO_LINK` | مقدار ثابت را تغییر بده. |
+| تست دوبارهٔ آپلود بعد از **۳۰، ۶۰، ۱۲۰، ۲۴۰ و حداکثر ۳۶۰ دقیقه**؛ بعد از **۳ موفقیت پشت‌سرهم** فاصله از اول شروع می‌شود | `src/upload_mode.js`، `DELAYS_MS` و `STABLE_SUCCESSES` | مقدار ثابت‌ها را تغییر بده. |
+| تلاش آپلود در هر کار: دانلودر **۲** (اصلی و فشرده)، آهنگ **۲** (`Music` و `File`)؛ تست دوباره فقط **۱** | `agent/source/media_download.py`، تابع `process()`؛ `agent/source/song_download.py`، `_upload_audio()` | همان توابع را تغییر بده. |
+| پست عکسی (حداکثر ۱۰ عکس): اگر آپلود fail شود یا حالت «فقط لینک» باشد، برای هر عکس یک لینک موقت MEGA و همه در یک پیام | `agent/source/media_download.py`، `send_photo_links()`؛ `src/dl_api.js` | `MAX_PHOTOS` در `agent/source/media_photos.py` و سقف `10` در `src/dl_api.js` را با هم تغییر بده. |
+| لینک موقت آهنگ هم روی حساب `MEGA_DL` و حدود **۶۰ دقیقه** است | `src/song_api.js` (status `link`) | مقدار ۶۰ دقیقه را تغییر بده. |
+
+## ثبت خطا (جدول `error_log`)
+
+| محدودیت | محل در کد | چطور عوض شود |
+|---|---|---|
+| حداکثر **۵۰۰ ثبت در هر روز** (UTC) و **۳۰ گزارش در هر اجرای** GitHub Actions | `src/error_log.js`، `DAILY_CAP`؛ `agent/common/error_log.py`، `MAX_PER_RUN` | مقدار ثابت را تغییر بده. |
+| نگهداری **۱۴ روز** | `src/d1_guard.js`، `RETENTION` | مقدار `days` را تغییر بده. |
+
+خواندن خطاها: `SELECT * FROM error_log ORDER BY id DESC LIMIT 50`
