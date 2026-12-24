@@ -56,6 +56,13 @@ jobs:
         run: python -m pip install --disable-pip-version-check -c requirements-lock.txt -r requirements.txt
       - name: Test free keyless metadata endpoints
         run: python -m agent.brain.mob_x_link_processor --probe --external-id 2107878755079213476
+      - name: Record failure in the error log
+        if: failure()
+        continue-on-error: true
+        env:
+          AGENT_API_BASE_URL: https://rubika-agent.h98609294.workers.dev
+          AGENT_API_TOKEN: ${{ secrets.AGENT_API_TOKEN }}
+        run: python3 -m agent.common.error_log workflow_failed
 
   process-one-confirmed-link:
     name: Claim and stage one confirmed link
@@ -270,6 +277,13 @@ jobs:
         run: |
           mega-logout >/dev/null 2>&1 || true
           mega-quit >/dev/null 2>&1 || true
+      - name: Record failure in the error log
+        if: failure()
+        continue-on-error: true
+        env:
+          AGENT_API_BASE_URL: https://rubika-agent.h98609294.workers.dev
+          AGENT_API_TOKEN: ${{ secrets.AGENT_API_TOKEN }}
+        run: python3 -m agent.common.error_log workflow_failed
 
 
 
@@ -348,6 +362,13 @@ jobs:
         run: |
           mega-logout >/dev/null 2>&1 || true
           mega-quit >/dev/null 2>&1 || true
+      - name: Record failure in the error log
+        if: failure()
+        continue-on-error: true
+        env:
+          AGENT_API_BASE_URL: https://rubika-agent.h98609294.workers.dev
+          AGENT_API_TOKEN: ${{ secrets.AGENT_API_TOKEN }}
+        run: python3 -m agent.common.error_log workflow_failed
 
   publish-one-approved-link:
     name: Publish one owner-approved link to test channel
@@ -437,3 +458,10 @@ jobs:
           python -m agent.brain.owner_notify --event workflow_failed --workflow "Mob X test publisher" --reason "$reason" || {
             echo "Owner notification unavailable; safe error code: $reason"
           }
+      - name: Record failure in the error log
+        if: failure()
+        continue-on-error: true
+        env:
+          AGENT_API_BASE_URL: https://rubika-agent.h98609294.workers.dev
+          AGENT_API_TOKEN: ${{ secrets.AGENT_API_TOKEN }}
+        run: python3 -m agent.common.error_log workflow_failed

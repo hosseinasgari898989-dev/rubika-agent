@@ -252,7 +252,13 @@ async function makeTooLargeYoutubeQuestion(env, quality = 720) {
   assert.equal(row.remote_path, remote);
   assert.ok(row.expires_at > Date.now());
   assert.equal(row.deleted_at, null);
-  assert.ok(rubika("editMessageText").at(-1).body.text.includes(url));
+  // the link is a NEW reply to the request, the status message is deleted, and the link message is remembered
+  const linkSend = rubika("sendMessage").at(-1);
+  assert.ok(linkSend.body.text.includes(url));
+  assert.equal(linkSend.body.reply_to_message_id, job(env, item.id).reply_mid);
+  assert.equal(rubika("editMessageText").filter((c) => c.body.text.includes(url)).length, 0);
+  assert.ok(rubika("deleteMessage").length >= 1);
+  assert.equal(job(env, item.id).status_mid, linkSend.data.message_id);
 }
 // A MEGA link is accepted only from sending; stale jobs cannot create rows.
 {
@@ -264,7 +270,7 @@ async function makeTooLargeYoutubeQuestion(env, quality = 720) {
   assert.equal(result.body.updated, false);
   assert.equal(env.DB.db.prepare("SELECT COUNT(*) AS c FROM dl_links").get().c, 0);
 }
-// Failed status-message edit is followed by a reply carrying the public link.
+// A rejected link reply is not sent twice: the status message is edited to show the link.
 {
   const env = await fresh();
   const jobId = addJob(env);
@@ -275,15 +281,16 @@ async function makeTooLargeYoutubeQuestion(env, quality = 720) {
   globalThis.fetch = async (url, opts) => {
     const method = String(url).split("/").pop();
     calls.push({ method, url: String(url), body: JSON.parse(opts.body) });
-    if (method === "editMessageText") return new Response(JSON.stringify({ status: "FAIL" }), { status: 200 });
+    if (method === "sendMessage") return new Response(JSON.stringify({ status: "FAIL" }), { status: 200 });
     return new Response(JSON.stringify({ status: "OK", data: {} }), { status: 200 });
   };
   try {
     const linkUrl = "https://mega.nz/file/AbCd1234#" + "c".repeat(32);
     const remote = "/Rubika-Agent/tmp-links/dl" + jobId + "-12345678.mp4";
     assert.equal((await call(env, "/api/dl/mark", { id: item.id, status: "link", url: linkUrl, remote_path: remote })).body.updated, true);
+    assert.equal(rubika("sendMessage").filter((c) => c.body.text.includes(linkUrl)).length, 1);
     assert.equal(rubika("sendMessage").at(-1).body.reply_to_message_id, replyMid);
-    assert.ok(rubika("sendMessage").at(-1).body.text.includes(linkUrl));
+    assert.ok(rubika("editMessageText").at(-1).body.text.includes(linkUrl));
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -302,14 +309,14 @@ async function makeTooLargeYoutubeQuestion(env, quality = 720) {
   assert.equal(env.DB.db.prepare("SELECT last_at FROM dl_members WHERE user_guid='u0YT'").get().last_at, 777);
   assert.equal(rubika("editMessageText").at(-1).body.text, sourceObjectText("send_failed"));
 }
-// Missing/invalid reason defaults to too_large.
+// Missing/invalid reason never claims "too large".
 {
   const env = await fresh(); addJob(env);
   const item = (await call(env, "/api/dl/next", {})).body.item;
   await call(env, "/api/dl/mark", { id: item.id, status: "sending" });
   await call(env, "/api/dl/mark", { id: item.id, status: "link_failed", reason: "DROP TABLE;" });
-  assert.equal(job(env, item.id).error, "too_large");
-  assert.equal(rubika("editMessageText").at(-1).body.text, sourceObjectText("too_large"));
+  assert.equal(job(env, item.id).error, "link_unavailable");
+  assert.equal(rubika("editMessageText").at(-1).body.text, sourceObjectText("link_unavailable"));
 }
 // A YouTube file without audio fails with its own message, refunds the YouTube throttle, and is never cached.
 {

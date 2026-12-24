@@ -12,7 +12,7 @@ import tempfile
 import time
 from urllib.parse import urlsplit
 
-from agent.common import rubika_route
+from agent.common import error_log, rubika_route
 from agent.source import dl_mega_link, media_photos
 from agent.source.art_publish import _api, _rubika, _upload, publishing_allowed
 
@@ -54,6 +54,10 @@ def direct_bytes(env: dict) -> int:
     """Direct-send limit. Through the phone bridge it is at most 10 MB (mobile data and tunnel time limits)."""
     limit = max_bytes(env)
     return min(limit, BRIDGE_DIRECT_BYTES) if rubika_route.get_route()["bridge"] else limit
+
+
+def current_route() -> str:
+    return "bridge" if rubika_route.get_route()["bridge"] else "direct"
 
 
 def link_bytes(env: dict) -> int:
@@ -176,7 +180,9 @@ def download(url: str, workdir: str, env: dict, quality: int = 480) -> tuple[str
         tail = (result.stderr or "")[-400:].replace("\n", " | ")
         print("yt_dlp_failed exit=%s tail=%s" % (result.returncode, tail), flush=True)
         return None, None, classify(result.stderr)
-    if os.path.getsize(video) > link_bytes(env) or os.path.getsize(video) == 0:
+    if os.path.getsize(video) == 0:
+        return None, None, "download_failed"
+    if os.path.getsize(video) > link_bytes(env):
         return None, None, "too_large"
     streams = probe_streams(video)
     print("dl_streams", ",".join(sorted(streams)) if streams is not None else "unknown", flush=True)
@@ -283,23 +289,26 @@ def try_send(env: dict, item: dict, token: str, path: str, mark, state: dict) ->
     return True
 
 
-def send_link(env: dict, item: dict, video: str, mark, sending: bool = False, reason: str = "link_unavailable") -> str:
+def send_link(env: dict, item: dict, video: str, mark, sending: bool = False, reason: str = "link_unavailable", route: str | None = None) -> str:
     """MEGA upload + public link; the Worker posts it and the cleanup (started by the Worker cron) deletes the file later."""
     if not sending and not mark({"status": "sending"}).get("updated"):
         return "job_no_longer_running"
+    # upload_failed tells the Worker to count this job against the direct upload (never for size or link-only jobs).
+    outcome = {"upload_failed": True, "upload_route": route} if reason == "upload_failed" and route else {}
     try:
         if not (dl_mega_link.ensure_megacmd() and dl_mega_link.login(env) and dl_mega_link.ensure_folders()):
             raise RuntimeError("mega_unavailable")
         url, remote = dl_mega_link.make_link(video, int(item["id"]))
         try:
-            mark({"status": "link", "url": url, "remote_path": remote, "ttl_minutes": 60})
+            mark({"status": "link", "url": url, "remote_path": remote, "ttl_minutes": 60, "reason": reason, **outcome})
         except Exception:
             dl_mega_link.delete_if_present(remote)
             raise
     except Exception as exc:
         print("dl_link_failed", type(exc).__name__, flush=True)
+        error_log.report("dl", "mega_link", exc, job_id=item.get("id"))
         try:
-            mark({"status": "link_failed", "reason": reason})
+            mark({"status": "link_failed", "reason": reason, **outcome})
         except Exception:
             pass
         return "link_failed:" + type(exc).__name__
@@ -325,18 +334,21 @@ def process(env: dict, item: dict) -> str:
         if error or not video:
             mark({"status": "failed", "error": error or "download_failed"})
             return error or "download_failed"
-        if os.path.getsize(video) > direct_bytes(env):
-            return send_link(env, item, video, mark)
+        route = current_route()
+        mode = (item.get("upload_mode") or {}).get(route, "direct")
+        size = os.path.getsize(video)
+        if size > direct_bytes(env):  # really too big to send: never counted as an upload failure
+            return send_link(env, item, video, mark, reason="bridge_limit" if size <= max_bytes(env) else "over_limit")
+        if mode == "link":
+            return send_link(env, item, video, mark, reason="link_mode")
         state = {"sending": False, "gone": False, "uncertain": False, "file_id": None}
-        small = None
-        # Ladder: send, retry, compressed copy, compressed retry, then a temporary MEGA link.
-        for stage in ("original", "original", "compressed", "compressed"):
+        # Original, then a compressed copy, then a temporary MEGA link. A probe tries the original only.
+        for stage in ("original",) if mode == "probe" else ("original", "compressed"):
             path = video
             if stage == "compressed":
-                small = small or compress_video(video, workdir)
-                if not small:
+                path = compress_video(video, workdir)
+                if not path:
                     break
-                path = small
             if try_send(env, item, token, path, mark, state):
                 break
             if state["gone"]:
@@ -348,8 +360,8 @@ def process(env: dict, item: dict) -> str:
                     pass  # the Worker turns a stuck "sending" job into "uncertain" later
                 return "send_uncertain"
         if state["file_id"] is None:
-            return send_link(env, item, video, mark, sending=state["sending"], reason="send_failed")
-    payload = {"status": "done", "file_id": state["file_id"]}
+            return send_link(env, item, video, mark, sending=state["sending"], reason="upload_failed", route=route)
+    payload = {"status": "done", "file_id": state["file_id"], "upload_route": route}
     key = resolved_key(url, video_id)
     if key:
         payload["resolved_key"] = key

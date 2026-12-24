@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from agent.brain import test_channel
+from agent.common import error_log
 from agent.brain.cloud_state import CloudState, CloudStateError
 from agent.brain.delivery import _is_rate_limit_error
 from agent.brain.e2e_from_report import run_one
@@ -553,6 +554,9 @@ def run_daily(
                 if status == "failed" and delivery_error.startswith("not_sent_") else ""
             )
             not_sent_streak = not_sent_streak + 1 if not_sent_code else 0
+            if status in {"failed", "error", "uncertain"}:
+                error_log.report("tiktok" if platform == "tiktok" else "queue", "queue_item", detail=result_entry["reason"],
+                                 rubika_status=_safe_code(delivery_error)[:80] if delivery_error else None)
 
             if status == "sent" and result.get("ok") is True:
                 try:

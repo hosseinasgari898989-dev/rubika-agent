@@ -5,6 +5,8 @@
 import { parseDownloadRequest, parseQualityAnswer, parseYesNo } from "./dl_links.js";
 import { expirePendingQuestions } from "./dl_cron.js";
 import { rubikaRoute } from "./rubika_base.js";
+import { logRubikaFailure } from "./error_log.js";
+import { describeUpload } from "./upload_mode.js";
 
 const DEFAULT_GROUP = "g0HOrsP0541eac40b98b1ac48a542eac";
 const WORKFLOW = "media-download.yml";
@@ -49,16 +51,19 @@ function safeEqual(a, b) {
 export async function rb(env, method, payload) {
   const token = typeof env?.RUBIKA_TOKEN === "string" ? env.RUBIKA_TOKEN.trim() : "";
   if (!token) return { ok: false, data: null };
+  let route;
   try {
-    const route = await rubikaRoute(env);
+    route = await rubikaRoute(env);
     const headers = { "content-type": "application/json", ...(route.secret ? { "x-relay-secret": route.secret } : {}) };
     const res = await fetch(route.base + "/" + token + "/" + method, {
       method: "POST", headers,
       body: JSON.stringify(payload), signal: AbortSignal.timeout(10000),
     });
     const data = await res.json().catch(() => null);
-    return { ok: res.ok && data && data.status === "OK", data };
-  } catch { return { ok: false, data: null }; }
+    const ok = res.ok && data && data.status === "OK";
+    if (!ok) await logRubikaFailure(env, "dl", method, { route, res, data });
+    return { ok, data };
+  } catch (error) { await logRubikaFailure(env, "dl", method, { route, error }); return { ok: false, data: null }; }
 }
 
 let tablesReady = false;
@@ -67,7 +72,7 @@ export async function ensureDlTables(env) {
   await env.DB.batch([
     env.DB.prepare("CREATE TABLE IF NOT EXISTS dl_jobs (id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL, platform TEXT, canonical TEXT NOT NULL, needs_resolve INTEGER NOT NULL DEFAULT 0, chat_id TEXT NOT NULL, reply_mid TEXT NOT NULL, status_mid TEXT, sender TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'queued', error TEXT, file_id TEXT, tries INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, claimed_at INTEGER, done_at INTEGER)"),
     env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_dl_jobs_status ON dl_jobs(status, created_at)"),
-    env.DB.prepare("CREATE TABLE IF NOT EXISTS dl_links (id INTEGER PRIMARY KEY AUTOINCREMENT, job_id INTEGER NOT NULL, remote_path TEXT NOT NULL, expires_at INTEGER NOT NULL, deleted_at INTEGER)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS dl_links (id INTEGER PRIMARY KEY AUTOINCREMENT, job_id INTEGER NOT NULL, remote_path TEXT NOT NULL, expires_at INTEGER NOT NULL, deleted_at INTEGER, kind TEXT NOT NULL DEFAULT 'dl')"),
     env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_dl_links_expiry ON dl_links(deleted_at, expires_at)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS dl_cache (key TEXT PRIMARY KEY, file_id TEXT NOT NULL, created_at INTEGER NOT NULL)"),
     env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_dl_cache_created ON dl_cache(created_at)"),
@@ -75,6 +80,7 @@ export async function ensureDlTables(env) {
     env.DB.prepare("CREATE TABLE IF NOT EXISTS dl_pending (chat_id TEXT NOT NULL, sender TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'quality', key TEXT NOT NULL, platform TEXT, canonical TEXT NOT NULL, needs_resolve INTEGER NOT NULL DEFAULT 0, req_mid TEXT NOT NULL, ask_mid TEXT, created_at INTEGER NOT NULL, PRIMARY KEY (chat_id, sender))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS art_group_msgs (chat_id TEXT NOT NULL, message_id TEXT NOT NULL, sender TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (chat_id, message_id))"),
   ]);
+  try { await env.DB.prepare("ALTER TABLE dl_links ADD COLUMN kind TEXT NOT NULL DEFAULT 'dl'").run(); } catch { /* the column already exists */ }
   tablesReady = true;
 }
 export function resetDlTablesFlagForTests() { tablesReady = false; }
@@ -112,6 +118,7 @@ export async function runDlOwnerCommand(env, cmd) {
     "📥 دانلودر گروه: " + (on ? "✅ روشن" : "⛔ خاموش"),
     off ? "⚠️ ربات خاموش است یا انتشار متوقف شده؛ تا برداشتن آن، دانلود انجام نمی‌شود." : null,
     "• امروز: " + faNum(today) + " از سقف " + faNum(dailyCap(env)) + " | در جریان: " + faNum(active) + " | کش: " + faNum(cached),
+    await describeUpload(env, "dl"),
     "• محدودیت: هر عضو هر ۱۰ دقیقه یک دانلود، یوتیوب هر ۳۰ دقیقه یک بار (مالک معاف)",
     "• دستورها: /دانلود روشن — /دانلود خاموش — /دانلود وضعیت",
   ].filter(Boolean).join("\n");

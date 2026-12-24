@@ -65,7 +65,7 @@ class Harness:
             return {"download_url": "https://dl.example/f"}
         if method == "sendFile":
             if self.send_fail:
-                raise RuntimeError("send failed " + SECRET)
+                raise TimeoutError("send failed " + SECRET)  # unknown result
             return {"message_id": "m1"}
         raise AssertionError(method)
 
@@ -170,7 +170,7 @@ class RunTests(unittest.TestCase):
         h = Harness(items=[ITEM_FILE])
         h.rubika = lambda token, method, payload: {"download_url": "http://insecure.example/f"}
         h.run()
-        self.assertEqual(h.marks(), [{"id": 8, "status": "failed", "error": "download_failed"}])
+        self.assertEqual(h.marks(), [{"id": 8, "status": "failed", "error": "input_failed"}])
         self.assertEqual(h.finder_calls, [])
 
     def test_upload_type_music_then_file_fallback(self):
@@ -184,8 +184,10 @@ class RunTests(unittest.TestCase):
         self.assertEqual(h.marks()[-1]["status"], "done")
         h = Harness(items=[ITEM_LINK], rubika_fail={"Music", "File"})
         h.run()
-        self.assertEqual([m["status"] for m in h.marks()], ["failed"])
-        self.assertEqual(h.marks()[0]["error"], "download_failed")
+        # both upload types failed: the link fallback (no MEGA account in this env, so it reports link_failed)
+        self.assertEqual([m["status"] for m in h.marks()], ["sending", "link_failed"])
+        self.assertEqual(h.marks()[-1]["reason"], "upload_failed")
+        self.assertEqual(h.marks()[-1]["upload_failed"], True)
         self.assertEqual([c for c in h.rubika_calls if c[0] == "sendFile"], [])
 
     def test_expired_job_posts_nothing(self):

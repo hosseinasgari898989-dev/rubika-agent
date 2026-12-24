@@ -2,12 +2,13 @@
 import hashlib
 import os
 import re
+import shutil
 import sys
 import tempfile
 import time
 
-from agent.common import rubika_route
-from agent.source import song_finder
+from agent.common import error_log, rubika_route
+from agent.source import dl_mega_link, song_finder
 from agent.source.art_publish import _api, _rubika, _upload, publishing_allowed
 
 MAX_FILE = 50 * 1024 * 1024
@@ -123,9 +124,9 @@ def _file_source(env, item, workdir):
     return {"kind": "file", "path": path}
 
 
-def _upload_audio(env, body, filename):
+def _upload_audio(env, body, filename, types=("Music", "File")):
     last = None
-    for ftype in ("Music", "File"):
+    for ftype in types:
         try:
             data = _rubika(env["RUBIKA_TOKEN"], "requestSendFile", {"type": ftype})
             return _upload(data["upload_url"], body, filename)
@@ -149,6 +150,44 @@ def _log_error(job_id, stage, reason):
     """Safe diagnostics only: exception type or short code, never messages, URLs or tokens."""
     name = reason if isinstance(reason, str) else type(reason).__name__
     print("song_error", job_id, stage, name.lower())
+    error_log.report("song", stage, None if isinstance(reason, str) else reason,
+                     detail=reason if isinstance(reason, str) else None, job_id=job_id)
+
+
+def _send_link(env, item, result, caption, workdir, reason, route, sending):
+    """Temporary MEGA link instead of the audio file. The Worker posts it as a new reply."""
+    job_id = item.get("id")
+    if not sending:
+        marked = _mark(env, {"id": job_id, "status": "sending"})
+        if not (isinstance(marked, dict) and marked.get("updated")):
+            return "job_no_longer_running"
+    name = " - ".join(p for p in (_clean(result.get("artist"), 70), _clean(result.get("title"), 70)) if p)
+    extra = {"reason": reason, "name": name}
+    if reason == "upload_failed":
+        extra.update(upload_failed=True, upload_route=route)
+    try:
+        if not (dl_mega_link.configured(env) and dl_mega_link.ensure_megacmd()
+                and dl_mega_link.login(env) and dl_mega_link.ensure_folders()):
+            raise RuntimeError("mega_unavailable")
+        ext = os.path.splitext(_upload_name(result))[1]
+        copy = os.path.join(workdir, "link" + ext)
+        shutil.copyfile(result["audio_path"], copy)
+        url, remote = dl_mega_link.make_link(copy, int(job_id), prefix="sg", ext=ext)
+        try:
+            _mark(env, {"id": job_id, "status": "link", "url": url, "remote_path": remote, "caption": caption, **extra})
+        except Exception:
+            dl_mega_link.delete_if_present(remote)
+            raise
+    except Exception as exc:
+        _log_error(job_id, "mega_link", exc)
+        try:
+            _mark(env, {"id": job_id, "status": "link_failed", **extra})
+        except Exception:
+            pass
+        return "link_failed"
+    finally:
+        dl_mega_link.logout()
+    return "sent_link"
 
 
 def process(env, item):
@@ -166,7 +205,8 @@ def process(env, item):
             return "failed"
         except Exception as exc:
             _log_error(job_id, "source", exc)
-            _mark(env, {"id": job_id, "status": "failed", "error": "download_failed"})
+            code = "input_failed" if item.get("kind") == "file" else "download_failed"
+            _mark(env, {"id": job_id, "status": "failed", "error": code})
             return "failed"
 
         try:
@@ -186,17 +226,24 @@ def process(env, item):
         try:
             with open(result["audio_path"], "rb") as fh:
                 body = fh.read()
-            if not body or len(body) > MAX_FILE:
-                raise _TooLarge()
-            caption = build_caption(result)
-            file_id = _upload_audio(env, body, _upload_name(result))
-        except _TooLarge:
-            _mark(env, {"id": job_id, "status": "failed", "error": "file_too_large"})
-            return "failed"
+            if not body:
+                raise ValueError("empty_audio")
         except Exception as exc:
-            _log_error(job_id, "upload", exc)
+            _log_error(job_id, "read", exc)
             _mark(env, {"id": job_id, "status": "failed", "error": "download_failed"})
             return "failed"
+        caption = build_caption(result)
+        route = "bridge" if rubika_route.get_route()["bridge"] else "direct"
+        mode = (item.get("upload_mode") or {}).get(route, "direct")
+        if len(body) > MAX_FILE:  # really too big: never counted as an upload failure
+            return _send_link(env, item, result, caption, workdir, "over_limit", route, False)
+        if mode == "link":
+            return _send_link(env, item, result, caption, workdir, "link_mode", route, False)
+        try:
+            file_id = _upload_audio(env, body, _upload_name(result), ("Music",) if mode == "probe" else ("Music", "File"))
+        except Exception as exc:
+            _log_error(job_id, "upload", exc)
+            return _send_link(env, item, result, caption, workdir, "upload_failed", route, False)
 
         sending = _mark(env, {"id": job_id, "status": "sending"})
         if not (isinstance(sending, dict) and sending.get("updated")):
@@ -208,14 +255,17 @@ def process(env, item):
                 "text": caption,
                 "reply_to_message_id": item.get("reply_mid"),
             })
-        except Exception as exc:
+        except RuntimeError as exc:  # explicit Rubika rejection: nothing was posted, a link is safe
+            _log_error(job_id, "send", exc)
+            return _send_link(env, item, result, caption, workdir, "upload_failed", route, True)
+        except Exception as exc:  # unknown result: never resend and never post a link
             _log_error(job_id, "send", exc)
             try:
                 _mark(env, {"id": job_id, "status": "uncertain"})
             except Exception:
                 pass
             return "uncertain"
-        done = {"id": job_id, "status": "done", "file_id": file_id, "caption": caption, "no_cache": not result.get("full")}
+        done = {"id": job_id, "status": "done", "file_id": file_id, "caption": caption, "no_cache": not result.get("full"), "upload_route": route}
         key = song_key(result)
         if key:
             done["song_key"] = key

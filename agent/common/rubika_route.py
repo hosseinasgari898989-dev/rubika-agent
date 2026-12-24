@@ -137,6 +137,14 @@ def bridge_request(url: str) -> tuple[str, dict[str, str]]:
     return file_request(url)
 
 
+def _report_failure(url: str, exc: Exception | None = None, http_status: int | None = None) -> None:
+    from agent.common import error_log  # lazy: error_log imports this module
+
+    name = urlparse(url).path.rsplit("/", 1)[-1]
+    stage = name if re.fullmatch(r"[A-Za-z]{3,40}", name) else "file_transfer"
+    error_log.report("rubika", stage, exc, http_status=http_status)
+
+
 def install_requests_bridge() -> None:
     """Make requests-based libraries (rubka hardcodes its URLs) follow the bridge route."""
     try:
@@ -153,7 +161,18 @@ def install_requests_bridge() -> None:
         if extra:
             kwargs["headers"] = {**(kwargs.get("headers") or {}), **extra}
             url = target
-        return original(self, method, url, *args, **kwargs)
+        source = str(url)
+        rubika = bool(extra) or ".rubika.ir/" in source
+        try:
+            response = original(self, method, url, *args, **kwargs)
+        except Exception as exc:
+            if rubika:
+                _report_failure(source, exc=exc)
+            raise
+        status = getattr(response, "status_code", 200)
+        if rubika and isinstance(status, int) and status >= 400:
+            _report_failure(source, http_status=status)
+        return response
     
     session.request = request
     session._rubika_bridge = True

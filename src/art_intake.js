@@ -1,6 +1,7 @@
 // Group-art intake, phase A1-A3: members send images in the bot PV, the owner grants quotas,
 // previews arrive in the owner PV with accept/reject buttons. Publishing to the channel is a later PR.
 // Only tiny operational rows are stored in D1 (no images: only the Rubika file_id).
+import { logRubikaFailure } from "./error_log.js";
 import { normalize, isPrivateChat, hookSecret, safeEqual } from "./owner_panel.js";
 import { handleArtGroup, memberByGuid, membersText } from "./art_group.js";
 import { sendIdCard, sendIdList } from "./art_ids.js";
@@ -56,16 +57,19 @@ export async function ensureTables(env) {
 
 // Never throws: returns { ok, data }.
 async function rb(env, method, payload) {
+  let route;
   try {
-    const route = await rubikaRoute(env);
+    route = await rubikaRoute(env);
     const headers = { "content-type": "application/json", ...(route.secret ? { "x-relay-secret": route.secret } : {}) };
     const res = await fetch(route.base + "/" + env.RUBIKA_TOKEN + "/" + method, {
       method: "POST", headers,
       body: JSON.stringify(payload), signal: AbortSignal.timeout(10000),
     });
     const data = await res.json().catch(() => null);
-    return { ok: res.ok && data && data.status === "OK", data };
-  } catch { return { ok: false, data: null }; }
+    const ok = res.ok && data && data.status === "OK";
+    if (!ok) await logRubikaFailure(env, "art", method, { route, res, data });
+    return { ok, data };
+  } catch (error) { await logRubikaFailure(env, "art", method, { route, error }); return { ok: false, data: null }; }
 }
 let commandsChecked = false;
 async function ensureBotCommands(env) {
@@ -104,6 +108,7 @@ const OWNER_HELP = [
   "/پاکسازی_آزمایشی — پاک کردن همهٔ داده‌های آرت (اعضا، ارسال‌ها، صف) با دکمهٔ تأیید؛ قبل از باز کردن گیت",
   "/پیگیری @یوزر [N] — آخرین N ارسال آن عضو",
   "/دانلود روشن | خاموش | وضعیت — دانلودر گروه (اینستاگرام/تیک‌تاک/یوتیوب)",
+  "/ابزارها — وضعیت ارسال دانلودر و آهنگ (آپلود مستقیم یا فقط لینک)",
 ].join("\n");
 
 async function firstSeen(env, key) {

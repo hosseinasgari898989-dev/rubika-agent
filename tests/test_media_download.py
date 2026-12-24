@@ -83,7 +83,7 @@ class ProcessTest(unittest.TestCase):
             self.assertEqual(rubika.call_args_list[0].args[1:], ("requestSendFile", {"type": "Video"}))
             self.assertEqual(rubika.call_args_list[1].args[1:], ("sendFile", {"chat_id": "g0X", "file_id": "newfid", "reply_to_message_id": "m1"}))
         self.assertEqual([m["status"] for m in self.rec.marks], ["sending", "done"])
-        self.assertEqual(self.rec.marks[1], {"id": 7, "status": "done", "file_id": "newfid", "resolved_key": "ig:ABCDE12345"})
+        self.assertEqual(self.rec.marks[1], {"id": 7, "status": "done", "file_id": "newfid", "upload_route": "direct", "resolved_key": "ig:ABCDE12345"})
 
     def test_invalid_url_never_downloads(self):
         bad = dict(ITEM, url="https://evil.example/x")
@@ -182,12 +182,12 @@ class ProcessTest(unittest.TestCase):
         with mock.patch.object(md, "download", fake_download), \
                 mock.patch.object(md, "upload_video", side_effect=["fid1", "fid2"]) as upload, \
                 mock.patch.object(md, "_rubika", side_effect=[RuntimeError("rubika_sendFile_INVALID_INPUT"), TimeoutError("timed out")]) as rubika, \
-                mock.patch.object(md, "compress_video") as compress, \
+                mock.patch.object(md, "compress_video", return_value="compressed.mp4") as compress, \
                 mock.patch.object(md, "send_link") as send_link:
             self.assertEqual(md.process(ENV, ITEM), "send_uncertain")
             self.assertEqual(upload.call_count, 2)
             self.assertEqual(rubika.call_count, 2)
-            compress.assert_not_called()
+            compress.assert_called_once()
             send_link.assert_not_called()
         self.assertEqual([m["status"] for m in self.rec.marks], ["sending", "uncertain"])
 
@@ -203,7 +203,7 @@ class ProcessTest(unittest.TestCase):
             self.assertTrue(md.process(ENV, ITEM).startswith("link_failed:"))
             logout.assert_called_once()
         self.assertEqual([m["status"] for m in self.rec.marks], ["sending", "link_failed"])
-        self.assertEqual(self.rec.marks[-1]["reason"], "link_unavailable")
+        self.assertEqual(self.rec.marks[-1]["reason"], "over_limit")
 
     def test_send_link_default_failure_reason_is_link_unavailable(self):
         marks = []
@@ -277,12 +277,11 @@ class ProcessTest(unittest.TestCase):
                 mock.patch.object(md, "_rubika", side_effect=RuntimeError("send failed")) as rubika, \
                 mock.patch.object(md, "send_link", send_link):
             self.assertEqual(md.process(ENV, ITEM), "sent_link")
-            self.assertEqual(len(upload_paths), 4)
-            self.assertEqual(upload_paths[0], upload_paths[1])
-            self.assertEqual(upload_paths[2:], ["compressed.mp4", "compressed.mp4"])
-            self.assertEqual(len([c for c in rubika.call_args_list if c.args[1] == "sendFile"]), 4)
+            self.assertEqual(len(upload_paths), 2)
+            self.assertEqual(upload_paths[1], "compressed.mp4")
+            self.assertEqual(len([c for c in rubika.call_args_list if c.args[1] == "sendFile"]), 2)
             compress.assert_called_once()
-            self.assertEqual(send_link.call_args.kwargs, {"sending": True, "reason": "send_failed"})
+            self.assertEqual(send_link.call_args.kwargs, {"sending": True, "reason": "upload_failed", "route": "direct"})
         self.assertEqual([m["status"] for m in self.rec.marks], ["sending"])
 
     def test_second_attempt_success_posts_again_and_marks_done(self):
@@ -298,10 +297,10 @@ class ProcessTest(unittest.TestCase):
         with mock.patch.object(md, "download", fake_download), \
                 mock.patch.object(md, "upload_video", side_effect=["fid1", "fid2"]), \
                 mock.patch.object(md, "_rubika", side_effect=rubika), \
-                mock.patch.object(md, "compress_video") as compress, \
+                mock.patch.object(md, "compress_video", return_value="compressed.mp4") as compress, \
                 mock.patch.object(md, "send_link") as send_link:
             self.assertEqual(md.process(ENV, ITEM), "sent")
-            compress.assert_not_called()
+            compress.assert_called_once()
             send_link.assert_not_called()
         self.assertEqual(send_calls["count"], 2)
         self.assertEqual([m["status"] for m in self.rec.marks], ["sending", "done"])
@@ -317,9 +316,9 @@ class ProcessTest(unittest.TestCase):
                 mock.patch.object(md, "compress_video", return_value=None) as compress, \
                 mock.patch.object(md, "send_link", send_link):
             self.assertEqual(md.process(ENV, ITEM), "sent_link")
-            self.assertEqual(m_upload.call_count, 2)
+            self.assertEqual(m_upload.call_count, 1)
             compress.assert_called_once()
-            self.assertEqual(send_link.call_args.kwargs, {"sending": True, "reason": "send_failed"})
+            self.assertEqual(send_link.call_args.kwargs, {"sending": True, "reason": "upload_failed", "route": "direct"})
 
     def test_expired_while_marking_sending_stops_without_more_calls(self):
         self.rec.sending_ok = False

@@ -3,6 +3,8 @@ import { ensureDlTables, sendVideoAlongsideSong, takePendingAnswer, savePending,
 import { parseQualityAnswer, parseYesNo } from "./dl_links.js";
 import { expirePendingQuestions } from "./dl_cron.js";
 import { rubikaRoute } from "./rubika_base.js";
+import { logRubikaFailure } from "./error_log.js";
+import { describeUpload } from "./upload_mode.js";
 
 const DEFAULT_GROUP = "g0HOrsP0541eac40b98b1ac48a542eac";
 const MAX_FILE = 50 * 1024 * 1024;
@@ -32,8 +34,9 @@ export function ctEq(a, b) {
 }
 
 export async function rb(env, method, payload) {
+  let route;
   try {
-    const route = await rubikaRoute(env);
+    route = await rubikaRoute(env);
     const headers = { "content-type": "application/json", ...(route.secret ? { "x-relay-secret": route.secret } : {}) };
     const res = await fetch(route.base + "/" + env.RUBIKA_TOKEN + "/" + method, {
       method: "POST",
@@ -42,8 +45,11 @@ export async function rb(env, method, payload) {
       signal: AbortSignal.timeout(10000),
     });
     const data = await res.json().catch(() => null);
-    return { ok: !!(res.ok && data && data.status === "OK"), data };
-  } catch {
+    const ok = !!(res.ok && data && data.status === "OK");
+    if (!ok) await logRubikaFailure(env, "song", method, { route, res, data });
+    return { ok, data };
+  } catch (error) {
+    await logRubikaFailure(env, "song", method, { route, error });
     return { ok: false, data: null };
   }
 }
@@ -150,7 +156,9 @@ export async function runSongOwnerCommand(env, cmd) {
     return [
       "🧰 ابزارهای گروه",
       "🎵 تشخیص آهنگ: " + (on ? "روشن ✅" : "خاموش ⛔") + " | امروز " + toFa(today) + " از " + toFa(await effectiveCap(env)) + " | فعال " + toFa(active),
+      await describeUpload(env, "song"),
       "📥 دانلودر: " + (dl ? "روشن ✅" : "خاموش ⛔"),
+      await describeUpload(env, "dl"),
       paused ? "⚠️ ربات خاموش است یا انتشار متوقف شده." : "✅ ربات فعال است.",
       "دستورها: /آهنگ روشن|خاموش|سقف N — /دانلود روشن|خاموش — /ابزارها",
     ].join("\n");
@@ -160,6 +168,7 @@ export async function runSongOwnerCommand(env, cmd) {
     "📊 امروز: " + toFa(today) + " از " + toFa(await effectiveCap(env)) + " درخواست",
     "⏳ کارهای فعال: " + toFa(active),
     "💾 آهنگ‌های ذخیره‌شده: " + toFa(cache),
+    await describeUpload(env, "song"),
     "⏱ محدودیت: هر عضو هر ۱۰ دقیقه ۱ درخواست؛ حداکثر " + toFa(MAX_ACTIVE) + " کار همزمان",
     "دستورها: /آهنگ روشن | /آهنگ خاموش | /آهنگ وضعیت | /آهنگ سقف ۵۰ | /ابزارها",
   ].join("\n");
