@@ -3,6 +3,7 @@
 // /api/dl/mark  -> sending | done | failed | uncertain (the Worker edits/deletes the group status message)
 import { askLowerQuality, ensureDlTables, settleStuckSending, UNCERTAIN_TEXT } from "./dl_intake.js";
 import { rubikaRoute } from "./rubika_base.js";
+import { withStyle } from "./message_style.js";
 import { logError, logRubikaFailure } from "./error_log.js";
 import { recordUpload, uploadModes } from "./upload_mode.js";
 import { deliverLink, removeStatus, linkText, LINK_REASONS, LINK_URL_RE, DL_REMOTE_RE } from "./link_delivery.js";
@@ -47,7 +48,7 @@ async function rb(env, method, payload) {
     const headers = { "content-type": "application/json", ...(route.secret ? { "x-relay-secret": route.secret } : {}) };
     const res = await fetch(route.base + "/" + env.RUBIKA_TOKEN + "/" + method, {
       method: "POST", headers,
-      body: JSON.stringify(payload), signal: AbortSignal.timeout(10000),
+      body: JSON.stringify(withStyle(method, payload)), signal: AbortSignal.timeout(10000),
     });
     const data = await res.json().catch(() => null);
     const ok = res.ok && data && data.status === "OK";

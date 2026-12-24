@@ -11,6 +11,7 @@ const ok = (c, m) => { n++; if (!c) { bad++; console.log("FAIL:", m); } };
 function makeDB(){ const db=new DatabaseSync(":memory:"); db.exec("CREATE TABLE panel_state (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT); CREATE TABLE panel_events (event_key TEXT PRIMARY KEY, created_at TEXT DEFAULT (datetime('now'))); CREATE TABLE panel_owner (id INTEGER PRIMARY KEY, chat_id TEXT);"); const prepare=(sql)=>{ let bound=[]; const st={ bind(...a){bound=a;return st;}, async first(){return db.prepare(sql).get(...bound) ?? null;}, async all(){return {results: db.prepare(sql).all(...bound).map(r=>({...r}))};}, async run(){const r=db.prepare(sql).run(...bound);return {meta:{changes:Number(r.changes)}};} }; return st; }; return {db, prepare, batch: async (stmts)=>{ for (const s of stmts) await s.run(); return []; }}; }
 
 const GROUP = "g0HOrsP0541eac40b98b1ac48a542eac";
+const unstyled = (b) => (b && typeof b.text === "string" ? { ...b, text: b.text.replaceAll("\n\u200c", "؛ ") } : b); // compare the words; the layout has its own check
 const IG1 = "https://www.instagram.com/reel/AAA111/";
 const IG2 = "https://www.instagram.com/reel/BBB222/";
 const IG3 = "https://www.instagram.com/reel/CCC333/";
@@ -28,7 +29,7 @@ function setup(extra = {}, { enabled = true } = {}) {
   env = { DB: { prepare: h.prepare, batch: h.batch }, RUBIKA_TOKEN: "TESTTOKEN", GITHUB_DISPATCH_TOKEN: "GHTOKEN", ...extra };
   calls = []; pending = []; midSeq = 1000; gh = { status: 204 };
   globalThis.fetch = async (url, init) => {
-    const body = init && init.body ? JSON.parse(init.body) : null;
+    const body = init && init.body ? unstyled(JSON.parse(init.body)) : null;
     if (String(url).startsWith("https://botapi.rubika.ir/v3/TESTTOKEN/")) {
       const method = String(url).split("/").pop();
       const fail = method === "sendFile" && body && body.file_id === "STALE";

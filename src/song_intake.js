@@ -3,6 +3,7 @@ import { ensureDlTables, sendVideoAlongsideSong, takePendingAnswer, savePending,
 import { parseQualityAnswer, parseYesNo } from "./dl_links.js";
 import { expirePendingQuestions } from "./dl_cron.js";
 import { rubikaRoute } from "./rubika_base.js";
+import { withStyle } from "./message_style.js";
 import { logRubikaFailure } from "./error_log.js";
 import { describeUpload } from "./upload_mode.js";
 
@@ -41,7 +42,7 @@ export async function rb(env, method, payload) {
     const res = await fetch(route.base + "/" + env.RUBIKA_TOKEN + "/" + method, {
       method: "POST",
       headers,
-      body: JSON.stringify(payload),
+      body: JSON.stringify(withStyle(method, payload)),
       signal: AbortSignal.timeout(10000),
     });
     const data = await res.json().catch(() => null);

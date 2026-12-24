@@ -22,8 +22,21 @@ const HEAD = {
     link_mode: "🎵 آپلود روبیکا فعلاً مشکل دارد؛ از این لینک دانلود کن:",
   },
 };
-export const linkText = (kind, reason, url, caption = "") =>
-  (caption ? caption + "\n\n" : "") + HEAD[kind][LINK_REASONS.includes(reason) ? reason : "upload_failed"] + "\n" + url + TAIL;
+const TITLE = "𝔓𝔒𝔓𝔜 𝔓𝔏𝔄𝔜𝔗ℑ𝔐𝔈 ✦ ";
+const LINE = "✫───୨୧───✫";
+export const linkText = (kind, reason, url, caption = "") => {
+  const head = HEAD[kind][LINK_REASONS.includes(reason) ? reason : "upload_failed"];
+  const lines = caption ? caption.split("\n") : [TITLE + (kind === "song" ? "🎧 آهنگ" : "📥 دانلودر"), LINE];
+  // the download link comes first, Shazam goes last
+  const shazam = lines.find((l) => l.startsWith("🔗 "));
+  const foot = lines.find((l) => l.startsWith("♡"));
+  return [
+    ...lines.filter((l) => l !== shazam && l !== foot), "",
+    head, kind === "song" ? "⬇️ دانلود آهنگ:" : "⬇️ دانلود ویدیو:", url + TAIL,
+    ...(shazam ? ["", "🔎 شزم:", shazam.slice(3)] : []),
+    ...(foot ? [foot] : []),
+  ].join("\n");
+};
 
 // Removes the "preparing" status message after delivery. A failed delete is logged; if Rubika answered and
 // refused it, the message is edited instead, so it never keeps saying "preparing". No edit after a timeout.

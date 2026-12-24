@@ -5,6 +5,7 @@
 import { parseDownloadRequest, parseQualityAnswer, parseYesNo } from "./dl_links.js";
 import { expirePendingQuestions } from "./dl_cron.js";
 import { rubikaRoute } from "./rubika_base.js";
+import { withStyle } from "./message_style.js";
 import { logError, logRubikaFailure } from "./error_log.js";
 import { removeStatus } from "./link_delivery.js";
 import { describeUpload } from "./upload_mode.js";
@@ -58,7 +59,7 @@ export async function rb(env, method, payload) {
     const headers = { "content-type": "application/json", ...(route.secret ? { "x-relay-secret": route.secret } : {}) };
     const res = await fetch(route.base + "/" + token + "/" + method, {
       method: "POST", headers,
-      body: JSON.stringify(payload), signal: AbortSignal.timeout(10000),
+      body: JSON.stringify(withStyle(method, payload)), signal: AbortSignal.timeout(10000),
     });
     const data = await res.json().catch(() => null);
     const ok = res.ok && data && data.status === "OK";

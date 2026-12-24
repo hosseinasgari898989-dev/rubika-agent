@@ -7,6 +7,7 @@ import { expirePendingQuestions } from "../src/dl_cron.js";
 
 Math.random = () => 0.99; // keep the 2% random cleanup in dl_intake.js out of the checks (it made this test flaky)
 const GROUP = "g0HOrsP0541eac40b98b1ac48a542eac";
+const unstyled = (b) => (b && typeof b.text === "string" ? { ...b, text: b.text.replaceAll("\n\u200c", "؛ ") } : b); // compare the words; the layout has its own check
 const OWNER = "u0OWNER";
 
 function makeDB() {
@@ -33,7 +34,7 @@ let sendFileOk = true;
 let counter = 0;
 globalThis.fetch = async (url, opts) => {
   const u = String(url);
-  const body = opts && opts.body ? JSON.parse(opts.body) : {};
+  const body = opts && opts.body ? unstyled(JSON.parse(opts.body)) : {};
   calls.push({ url: u, body, headers: opts && opts.headers });
   if (isGithub(u)) return new Response(dispatchStatus === 204 ? null : "{}", { status: dispatchStatus });
   if (u.includes("/sendFile") && !sendFileOk) return new Response(JSON.stringify({ status: "ERROR" }), { status: 200 });
