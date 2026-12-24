@@ -250,6 +250,11 @@ def send_photos(env: dict, item: dict, url: str, workdir: str, mark) -> str:
     return "sent_photos:%d" % len(uploaded)
 
 
+def refused(answer) -> bool:
+    """True only when the Worker explicitly did not accept the mark."""
+    return isinstance(answer, dict) and answer.get("updated") is False
+
+
 def send_photo_links(env: dict, item: dict, paths: list, mark, reason: str, sending: bool = False, route: str | None = None) -> str:
     """One temporary MEGA link per picture, all posted by the Worker in one new reply."""
     if not sending and not mark({"status": "sending"}).get("updated"):
@@ -264,7 +269,10 @@ def send_photo_links(env: dict, item: dict, paths: list, mark, reason: str, send
             ext = os.path.splitext(path)[1].lower()
             url, remote = dl_mega_link.make_link(path, int(item["id"]), ext=ext)
             links.append({"url": url, "remote_path": remote})
-        mark({"status": "link", "links": links, "ttl_minutes": 60, "reason": reason, **outcome})
+        if refused(mark({"status": "link", "links": links, "ttl_minutes": 60, "reason": reason, **outcome})):
+            for link in links:
+                dl_mega_link.delete_if_present(link["remote_path"])
+            return "job_no_longer_running"
     except Exception as exc:
         for link in links:
             dl_mega_link.delete_if_present(link["remote_path"])
@@ -336,10 +344,13 @@ def send_link(env: dict, item: dict, video: str, mark, sending: bool = False, re
             raise RuntimeError("mega_unavailable")
         url, remote = dl_mega_link.make_link(video, int(item["id"]))
         try:
-            mark({"status": "link", "url": url, "remote_path": remote, "ttl_minutes": 60, "reason": reason, **outcome})
+            answer = mark({"status": "link", "url": url, "remote_path": remote, "ttl_minutes": 60, "reason": reason, **outcome})
         except Exception:
             dl_mega_link.delete_if_present(remote)
             raise
+        if refused(answer):  # the job already ended: nobody will get or clean this file
+            dl_mega_link.delete_if_present(remote)
+            return "job_no_longer_running"
     except Exception as exc:
         print("dl_link_failed", type(exc).__name__, flush=True)
         error_log.report("dl", "mega_link", exc, job_id=item.get("id"))
