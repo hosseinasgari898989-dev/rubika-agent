@@ -20,7 +20,7 @@ jobs:
       MEGA_DL_EMAIL: ${{ secrets.MEGA_DL_EMAIL }}
       MEGA_DL_PASSWORD: ${{ secrets.MEGA_DL_PASSWORD }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: main
           persist-credentials: false
