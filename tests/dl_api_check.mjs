@@ -657,4 +657,13 @@ for (const [platform, key, canonical] of [
   assert.equal(rubika("editMessageText").length, 1);
 }
 
+// A failed photo upload never claims that a download link was tried (photos get no link).
+{
+  const env = await fresh();
+  const id = addJob(env, { status: "running", claimed: Date.now() });
+  await call(env, "/api/dl/mark", { id, status: "failed", error: "upload_failed" });
+  assert.equal(job(env, id).error, "upload_failed");
+  assert.equal(rubika("editMessageText").at(-1).body.text, "❌ آپلود عکس در روبیکا انجام نشد؛ کمی بعد دوباره امتحان کن.");
+}
+
 console.log("dl_api: all checks passed");

@@ -28,6 +28,8 @@ const FAIL_TEXT = {
   link_mode: "❌ آپلود روبیکا فعلاً مشکل دارد و ساخت لینک دانلود هم انجام نشد؛ کمی بعد دوباره امتحان کن.",
 };
 const FAIL_DEFAULT = "❌ دانلود انجام نشد؛ کمی بعد دوباره امتحان کن.";
+// Status "failed" + upload_failed comes from photo posts, where no link is ever tried.
+const PHOTO_UPLOAD_FAILED_TEXT = "❌ آپلود عکس در روبیکا انجام نشد؛ کمی بعد دوباره امتحان کن.";
 
 function safeEqual(a, b) {
   const x = te.encode(String(a ?? ""));
@@ -131,7 +133,7 @@ export async function handleDlApi(request, env) {
         try { asked = await askLowerQuality(env, row); } catch { asked = false; }
         if (asked) return json({ ok: true, updated: true });
       }
-      await editStatus(env, row, FAIL_TEXT[code] || FAIL_DEFAULT);
+      await editStatus(env, row, code === "upload_failed" ? PHOTO_UPLOAD_FAILED_TEXT : FAIL_TEXT[code] || FAIL_DEFAULT);
       return json({ ok: true, updated: true });
     }
     const row = await env.DB.prepare("UPDATE dl_jobs SET status = 'uncertain', done_at = ? WHERE id = ? AND status = 'sending' RETURNING chat_id, status_mid, reply_mid").bind(now, id).first();
