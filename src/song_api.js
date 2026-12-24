@@ -2,7 +2,7 @@ import { ctEq, editStatus, ensureSongTables, rb, settleStaleSongJobs, toFa, UNCE
 import { ensureDlTables } from "./dl_intake.js";
 import { logError } from "./error_log.js";
 import { recordUpload, uploadModes } from "./upload_mode.js";
-import { deliverLink, linkText, LINK_REASONS, LINK_URL_RE, SONG_REMOTE_RE } from "./link_delivery.js";
+import { deliverLink, removeStatus, linkText, LINK_REASONS, LINK_URL_RE, SONG_REMOTE_RE } from "./link_delivery.js";
 
 const STAGES = ["acquire", "cut", "recognize", "identified", "search", "download", "tag", "ready"];
 const THROTTLE_MS = 1500;
@@ -104,7 +104,7 @@ async function mark(env, b, now) {
       const keys = [j.key, ...(b.song_key ? [b.song_key] : [])];
       for (const k of keys) await db.prepare("INSERT OR REPLACE INTO song_cache(key,file_id,caption,created_at) VALUES(?,?,?,?)").bind(k, fid, caption, now).run();
     }
-    if (j.status_mid) await rb(env, "deleteMessage", { chat_id: j.chat_id, message_id: String(j.status_mid) });
+    await removeStatus(env, rb, j.chat_id, j.status_mid, "song");
     return json({ ok: true, updated: true });
   }
   if (b.status === "link") {
@@ -118,7 +118,7 @@ async function mark(env, b, now) {
     if (b.upload_failed === true) await recordUpload(env, "song", b.upload_route, false, now);
     const reason = LINK_REASONS.includes(b.reason) ? b.reason : "upload_failed";
     const caption = typeof b.caption === "string" ? b.caption.slice(0, 1000) : "";
-    const linkMid = await deliverLink(env, rb, j, linkText("song", reason, url, caption));
+    const linkMid = await deliverLink(env, rb, j, linkText("song", reason, url, caption), "song");
     await db.prepare("UPDATE song_jobs SET status_mid=? WHERE id=?").bind(linkMid, id).run();
     return json({ ok: true, updated: true });
   }
