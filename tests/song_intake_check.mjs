@@ -3,6 +3,7 @@ import { handleSongGroup, ensureSongTables, parseSongOwnerCommand, runSongOwnerC
 import { parseSongRequest } from "../src/song_links.js";
 import { ensureDlTables, resetDlTablesFlagForTests, PENDING_EXPIRED_TEXT } from "../src/dl_intake.js";
 import { parseYesNo } from "../src/dl_links.js";
+import { handleSongApi } from "../src/song_api.js";
 
 let n = 0, bad = 0;
 const ok = (c, m) => { n++; if (!c) { bad++; console.log("FAIL:", m); } };
@@ -560,6 +561,23 @@ await send(ev({ text: "// " + IG1, sender: "u1" }));
 ok(jobs().length === 2, "a job from before UTC midnight does not use today's cap");
 await send(ev({ text: "// " + IG2, sender: "u2" }));
 ok(jobs().length === 2 && rbc("sendMessage").pop().body.text.includes("سقف"), "a job created today uses today's cap");
+
+// ---- a yes/no without a reply is ignored
+setup();
+await enableDownloaderForSongTest();
+await send(ev({ text: "// " + IG1, sender: "u1" }));
+ok((await send(ev({ text: "بله", sender: "u1" }))) === false && jobs().length === 0 && dlJobs().length === 0, "a yes without a reply queues nothing");
+
+// ---- a runner that dies before the finder starts closes one waiting job
+setup({ AGENT_API_TOKEN: "t".repeat(40) });
+await send(ev({ text: "// " + IG1, sender: "u1" }));
+await send(ev({ text: "// " + IG2, sender: "u2" }));
+const abortRun = async () => (await handleSongApi(new Request("https://w.example/api/song/abort", { method: "POST", headers: { authorization: "Bearer " + "t".repeat(40) }, body: "{}" }), env)).json();
+calls.length = 0;
+ok((await abortRun()).updated === true, "abort closes a job");
+ok(jobs()[0].status === "failed" && jobs()[0].error === "runner_failed" && jobs()[1].status === "queued", "only the oldest waiting job is closed");
+ok(rows("SELECT last_at FROM song_members WHERE user_guid='u1'")[0].last_at === 0, "abort refunds the member");
+ok(rbc("editMessageText").length === 1 && rbc("editMessageText")[0].body.text.includes("❌"), "abort tells the member");
 
 globalThis.fetch = realFetch;
 if (bad) { console.log(`${bad} of ${n} checks failed`); process.exit(1); }

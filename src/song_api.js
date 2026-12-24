@@ -83,6 +83,16 @@ async function progress(env, b, now) {
   return json({ ok: true, updated: true });
 }
 
+// The runner failed before the finder started: close the oldest waiting job (one dispatch per job).
+async function abort(env, now) {
+  const j = await env.DB.prepare("UPDATE song_jobs SET status='failed', error='runner_failed', done_at=? WHERE id=(SELECT id FROM song_jobs WHERE status='queued' ORDER BY id LIMIT 1) AND status='queued' RETURNING id, chat_id, status_mid, sender").bind(now).first();
+  if (!j) return json({ ok: true, updated: false });
+  await env.DB.prepare("UPDATE song_members SET last_at=0 WHERE user_guid=?").bind(j.sender).run();
+  await logError(env, { source: "worker", feature: "song", stage: "runner_failed", error: "runner_failed", job_id: j.id });
+  await editStatus(env, j.chat_id, j.status_mid, FAIL_TEXT);
+  return json({ ok: true, updated: true });
+}
+
 async function mark(env, b, now) {
   if (!Number.isInteger(b.id) || b.id < 1) return json({ ok: false, error: "bad_id" }, 400);
   const db = env.DB;
@@ -168,6 +178,7 @@ export async function handleSongApi(request, env) {
     const body = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
     const now = Date.now();
     if (path === "/api/song/next") return await claimNext(env, now);
+    if (path === "/api/song/abort") return await abort(env, now);
     if (path === "/api/song/progress") return await progress(env, body, now);
     if (path === "/api/song/mark") return await mark(env, body, now);
     return json({ ok: false, error: "not_found" }, 404);

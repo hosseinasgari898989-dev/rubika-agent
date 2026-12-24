@@ -330,7 +330,10 @@ async function freshWithDlTables(extraEnv = {}) {
   const linkEvent = ev("/ https://www.youtube.com/watch?v=abcdefghijk", "u0ANSWER");
   await send(env, linkEvent);
   const askMid = env.DB.db.prepare("SELECT ask_mid FROM dl_pending WHERE sender='u0ANSWER'").get().ask_mid;
-  const answerEvent = ev("720", "u0ANSWER");
+  assert.equal(await send(env, ev("720", "u0ANSWER")), false, "a number without a reply is not an answer");
+  assert.equal(env.DB.db.prepare("SELECT COUNT(*) AS c FROM dl_pending").get().c, 1);
+  assert.equal(jobs(env).length, 0);
+  const answerEvent = ev("720", "u0ANSWER"); answerEvent.replyTo = askMid;
   assert.equal(await send(env, answerEvent), true);
   const videoJobs = jobs(env);
   assert.equal(videoJobs.length, 1);

@@ -7,7 +7,7 @@ export const DL_REMOTE_RE = /^\/Rubika-Agent\/tmp-links\/dl[0-9]{1,9}-[0-9a-f]{8
 export const SONG_REMOTE_RE = /^\/Rubika-Agent\/tmp-links\/sg[0-9]{1,9}-[0-9a-f]{8}\.(?:mp3|m4a|aac|ogg|opus|wav|flac)$/;
 export const LINK_REASONS = ["over_limit", "bridge_limit", "upload_failed", "link_mode"];
 
-const TAIL = "\n⌛ لینک موقت است و حدود ۱ ساعت بعد حذف می‌شود.";
+const TAIL = "\n⌛ لینک موقت است و حدود ۱ تا ۲ ساعت بعد حذف می‌شود.";
 const HEAD = {
   dl: {
     over_limit: "📥 حجم ویدیو از حد ارسال مستقیم روبیکا بیشتر است؛ از این لینک دانلود کن:",

@@ -294,7 +294,7 @@ export async function takePendingAnswer(env, ev, kind, now = Date.now()) {
     }
     return null;
   }
-  if (ev.replyTo && String(ev.replyTo) !== String(row.ask_mid)) return null; // a reply to somebody else's message is not an answer
+  if (!ev.replyTo || String(ev.replyTo) !== String(row.ask_mid)) return null; // only a reply to the question itself is an answer
   return env.DB.prepare("DELETE FROM dl_pending WHERE chat_id = ? AND sender = ? AND kind = ? RETURNING key, platform, canonical, needs_resolve, req_mid, ask_mid").bind(ev.chat, ev.sender, kind).first();
 }
 
