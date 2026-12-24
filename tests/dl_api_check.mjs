@@ -666,4 +666,28 @@ for (const [platform, key, canonical] of [
   assert.equal(rubika("editMessageText").at(-1).body.text, "❌ آپلود عکس در روبیکا انجام نشد؛ کمی بعد دوباره امتحان کن.");
 }
 
+// A refused delete is logged and the status message is edited; a delivered job never stays "preparing".
+{
+  const env = await fresh();
+  const id = addJob(env, { status: "sending", claimed: Date.now() });
+  env.DB.db.prepare("UPDATE dl_jobs SET status_mid = 'st-9' WHERE id = ?").run(id);
+  failedRubikaMethods.add("deleteMessage");
+  await call(env, "/api/dl/mark", { id, status: "done", file_id: "f9" });
+  assert.equal(rubika("deleteMessage").length, 1);
+  assert.equal(rubika("editMessageText").at(-1).body.message_id, "st-9");
+  assert.equal(rubika("editMessageText").at(-1).body.text, "✅ ارسال شد.");
+  assert.equal(env.DB.db.prepare("SELECT COUNT(*) AS c FROM error_log WHERE stage = 'deleteMessage'").get().c, 1);
+}
+// A delete with an unknown result (network error) is logged but not followed by an edit.
+{
+  const env = await fresh();
+  const id = addJob(env, { status: "sending", claimed: Date.now() });
+  env.DB.db.prepare("UPDATE dl_jobs SET status_mid = 'st-8' WHERE id = ?").run(id);
+  const normal = globalThis.fetch;
+  globalThis.fetch = async (url, opts) => { if (String(url).endsWith("/deleteMessage")) throw new TypeError("network"); return normal(url, opts); };
+  try { await call(env, "/api/dl/mark", { id, status: "done", file_id: "f8" }); } finally { globalThis.fetch = normal; }
+  assert.equal(rubika("editMessageText").length, 0);
+  assert.equal(env.DB.db.prepare("SELECT error FROM error_log WHERE stage = 'deleteMessage'").get().error, "network");
+}
+
 console.log("dl_api: all checks passed");

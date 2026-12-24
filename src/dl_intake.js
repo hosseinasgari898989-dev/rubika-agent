@@ -5,7 +5,8 @@
 import { parseDownloadRequest, parseQualityAnswer, parseYesNo } from "./dl_links.js";
 import { expirePendingQuestions } from "./dl_cron.js";
 import { rubikaRoute } from "./rubika_base.js";
-import { logRubikaFailure } from "./error_log.js";
+import { logError, logRubikaFailure } from "./error_log.js";
+import { removeStatus } from "./link_delivery.js";
 import { describeUpload } from "./upload_mode.js";
 
 const DEFAULT_GROUP = "g0HOrsP0541eac40b98b1ac48a542eac";
@@ -226,7 +227,7 @@ async function processRequest(env, ev, req, isOwner, opts = {}) {
   const hit = await env.DB.prepare("SELECT file_id FROM dl_cache WHERE key = ?").bind(jobKey).first();
   if (hit) {
     const sent = await rb(env, "sendFile", { chat_id: ev.chat, file_id: hit.file_id, reply_to_message_id: ev.mid });
-    if (sent.ok) { if (opts.statusMid) await rb(env, "deleteMessage", { chat_id: ev.chat, message_id: String(opts.statusMid) }); return; }
+    if (sent.ok) { await removeStatus(env, rb, ev.chat, opts.statusMid, "dl"); return; }
     await env.DB.prepare("DELETE FROM dl_cache WHERE key = ?").bind(jobKey).run(); // stale file_id: fall through to a fresh download
   }
   const dup = await env.DB.prepare("SELECT id FROM dl_jobs WHERE key = ? AND " + ACTIVE_JOB_SQL).bind(jobKey, now - WINDOW_MS, now - RUNNING_WINDOW_MS, now - SENDING_WINDOW_MS).first();
@@ -244,7 +245,10 @@ async function processRequest(env, ev, req, isOwner, opts = {}) {
   if (opts.statusMid) { await reply(progressText); statusMid = String(opts.statusMid); }
   else if (!opts.silentStatus) {
     const status = await reply(progressText);
-    statusMid = status.ok && status.data && status.data.data && typeof status.data.data.message_id === "string" ? status.data.data.message_id : "";
+    const mid = status.ok ? status.data?.data?.message_id : null;
+    statusMid = typeof mid === "string" || typeof mid === "number" ? String(mid) : "";
+    // Sent but without an id: it can never be removed later, so record it.
+    if (status.ok && !statusMid) await logError(env, { source: "worker", feature: "dl", stage: "status_mid_missing", job_id: job.id });
   }
   if (statusMid) await env.DB.prepare("UPDATE dl_jobs SET status_mid = ? WHERE id = ?").bind(statusMid, job.id).run();
   const dispatched = await dispatchDlWorkflow(env);

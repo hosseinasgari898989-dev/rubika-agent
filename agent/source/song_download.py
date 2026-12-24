@@ -174,10 +174,13 @@ def _send_link(env, item, result, caption, workdir, reason, route, sending):
         shutil.copyfile(result["audio_path"], copy)
         url, remote = dl_mega_link.make_link(copy, int(job_id), prefix="sg", ext=ext)
         try:
-            _mark(env, {"id": job_id, "status": "link", "url": url, "remote_path": remote, "caption": caption, **extra})
+            answer = _mark(env, {"id": job_id, "status": "link", "url": url, "remote_path": remote, "caption": caption, **extra})
         except Exception:
             dl_mega_link.delete_if_present(remote)
             raise
+        if isinstance(answer, dict) and answer.get("updated") is False:  # the job already ended
+            dl_mega_link.delete_if_present(remote)
+            return "job_no_longer_running"
     except Exception as exc:
         _log_error(job_id, "mega_link", exc)
         try:

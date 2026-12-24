@@ -1,4 +1,7 @@
 // Temporary MEGA links (downloader and song finder): validation, texts and delivery.
+import { logError } from "./error_log.js";
+
+export const DELIVERED_TEXT = "✅ ارسال شد.";
 export const LINK_URL_RE = /^https:\/\/mega\.(?:nz|io)\/file\/[A-Za-z0-9_-]{6,16}#[A-Za-z0-9_-]{20,80}$/;
 export const DL_REMOTE_RE = /^\/Rubika-Agent\/tmp-links\/dl[0-9]{1,9}-[0-9a-f]{8}\.(?:mp4|jpg|jpeg|png|webp)$/;
 export const SONG_REMOTE_RE = /^\/Rubika-Agent\/tmp-links\/sg[0-9]{1,9}-[0-9a-f]{8}\.(?:mp3|m4a|aac|ogg|opus|wav|flac)$/;
@@ -22,12 +25,23 @@ const HEAD = {
 export const linkText = (kind, reason, url, caption = "") =>
   (caption ? caption + "\n\n" : "") + HEAD[kind][LINK_REASONS.includes(reason) ? reason : "upload_failed"] + "\n" + url + TAIL;
 
+// Removes the "preparing" status message after delivery. A failed delete is logged; if Rubika answered and
+// refused it, the message is edited instead, so it never keeps saying "preparing". No edit after a timeout.
+export async function removeStatus(env, rb, chatId, messageId, feature) {
+  if (!messageId) return;
+  const target = { chat_id: chatId, message_id: String(messageId) };
+  const removed = await rb(env, "deleteMessage", target);
+  if (removed.ok) return;
+  await logError(env, { source: "worker", feature, stage: "deleteMessage", rubika_status: removed.data?.status_det || removed.data?.status, error: removed.data ? "rejected" : "network" });
+  if (removed.data) await rb(env, "editMessageText", { ...target, text: DELIVERED_TEXT });
+}
+
 // A NEW reply to the member's request, then the status message is removed. Returns the message id that now
 // holds the link (used later for the "expired" note). If the reply fails, the status message shows the link.
-export async function deliverLink(env, rb, row, text) {
+export async function deliverLink(env, rb, row, text, feature = "dl") {
   const sent = await rb(env, "sendMessage", { chat_id: row.chat_id, text, reply_to_message_id: String(row.reply_mid) });
   if (sent.ok) {
-    if (row.status_mid) await rb(env, "deleteMessage", { chat_id: row.chat_id, message_id: String(row.status_mid) });
+    await removeStatus(env, rb, row.chat_id, row.status_mid, feature);
     const mid = sent.data?.data?.message_id;
     return mid ? String(mid) : null;
   }
