@@ -5,7 +5,7 @@ import { askLowerQuality, ensureDlTables, settleStuckSending, UNCERTAIN_TEXT } f
 import { rubikaRoute } from "./rubika_base.js";
 import { logError, logRubikaFailure } from "./error_log.js";
 import { recordUpload, uploadModes } from "./upload_mode.js";
-import { deliverLink, linkText, LINK_REASONS, LINK_URL_RE, DL_REMOTE_RE } from "./link_delivery.js";
+import { deliverLink, removeStatus, linkText, LINK_REASONS, LINK_URL_RE, DL_REMOTE_RE } from "./link_delivery.js";
 import { ensureSongTables } from "./song_intake.js";
 
 const WINDOW_MS = 30 * 60 * 1000;
@@ -95,7 +95,7 @@ export async function handleDlApi(request, env) {
       const keys = new Set([row.key]);
       if (typeof body.resolved_key === "string" && KEY_RE.test(body.resolved_key)) keys.add(body.resolved_key);
       if (body.no_cache !== true) for (const key of keys) await env.DB.prepare("INSERT OR REPLACE INTO dl_cache (key, file_id, created_at) VALUES (?, ?, ?)").bind(key, fileId, now).run();
-      if (row.status_mid) await rb(env, "deleteMessage", { chat_id: row.chat_id, message_id: row.status_mid });
+      await removeStatus(env, rb, row.chat_id, row.status_mid, "dl");
       return json({ ok: true, updated: true });
     }
     if (status === "link") {
