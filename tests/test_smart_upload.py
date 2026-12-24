@@ -113,6 +113,44 @@ class SongLinkTest(unittest.TestCase):
         self.assertNotIn("upload_failed", marks[1])
 
 
+class RefusedLinkTest(unittest.TestCase):
+    URL = "https://mega.nz/file/AbCd1234#" + "k" * 32
+
+    def mega(self, module, remote):
+        return [mock.patch.object(module.dl_mega_link, name, return_value=True)
+                for name in ("configured", "ensure_megacmd", "login", "ensure_folders", "logout")] + [
+            mock.patch.object(module.dl_mega_link, "make_link", return_value=(self.URL, remote))]
+
+    def run_patched(self, patches, call):
+        for patch in patches:
+            patch.start()
+        try:
+            with mock.patch.object(dl_mega_link, "delete_if_present") as delete:
+                return call(), delete
+        finally:
+            for patch in reversed(patches):
+                patch.stop()
+
+    def test_video_and_photo_files_are_deleted_when_the_worker_refuses_the_link(self):
+        marks = lambda payload: {"updated": payload["status"] != "link"}
+        for call in (lambda: md.send_link(ENV, ITEM, "v.mp4", marks),
+                     lambda: md.send_photo_links(ENV, ITEM, ["a.jpg"], marks, "link_mode")):
+            result, delete = self.run_patched(self.mega(md, "/r/x"), call)
+            self.assertEqual(result, "job_no_longer_running")
+            delete.assert_called_once_with("/r/x")
+
+    def test_song_file_is_deleted_when_the_worker_refuses_the_link(self):
+        with tempfile.TemporaryDirectory() as workdir:
+            audio = os.path.join(workdir, "a.mp3")
+            Path(audio).write_bytes(b"ID3")
+            api = lambda env, path, payload: {"updated": payload["status"] != "link"}
+            with mock.patch.object(sd, "_api", api):
+                result, delete = self.run_patched(self.mega(sd, "/r/s"), lambda: sd._send_link(
+                    ENV, SONG, {"audio_path": audio, "title": "T", "artist": "A"}, "c", workdir, "link_mode", "direct", False))
+        self.assertEqual(result, "job_no_longer_running")
+        delete.assert_called_once_with("/r/s")
+
+
 class MegaNameTest(unittest.TestCase):
     def test_song_files_are_allowed_and_other_paths_are_not(self):
         self.assertTrue(dl_mega_link.REMOTE_RE.fullmatch("/Rubika-Agent/tmp-links/sg9-0123abcd.m4a"))
