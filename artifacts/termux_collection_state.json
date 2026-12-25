@@ -1,7 +1,7 @@
 {
   "candidate_pool_count": 70,
   "candidate_pool_size": 70,
-  "completed_at": "2026-12-25T03:03:36+00:00",
+  "completed_at": "2026-12-25T03:35:42+00:00",
   "discovered_candidate_count": 88,
   "duplicate_count": 0,
   "duplicate_within_report_count": 0,
@@ -32,31 +32,25 @@
     "smyxae": 6
   },
   "filter_rejected_count": 18,
-  "inserted_count": 1,
+  "inserted_count": 0,
   "invalid_count": 0,
   "mode": "metadata_only_no_download_no_publish",
   "queue_counts": {
     "failed": 27,
     "processing": 0,
-    "queued": 1,
-    "sent": 257,
-    "sent_today": 2,
+    "queued": 0,
+    "sent": 258,
+    "sent_today": 3,
     "skipped": 48,
     "uncertain": 0,
     "usage_day": "2026-12-25"
   },
-  "queue_status": "enqueued",
-  "received_count": 1,
-  "report_generated_at": "2026-12-25T03:03:28.856755+00:00",
+  "queue_status": "no_new_candidates",
+  "received_count": 0,
+  "report_generated_at": "2026-12-25T03:35:33.432394+00:00",
   "schema_version": 1,
-  "selected_external_ids": [
-    "7723068507545423125"
-  ],
-  "selected_source_distribution": {
-    "rickkzn_": 1
-  },
-  "selected_urls": [
-    "https://www.tiktok.com/@rickkzn_/video/7723068507545423125"
-  ],
-  "skipped_existing_count": 69
+  "selected_external_ids": [],
+  "selected_source_distribution": {},
+  "selected_urls": [],
+  "skipped_existing_count": 70
 }
