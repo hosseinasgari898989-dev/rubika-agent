@@ -1,0 +1,50 @@
+name: Telegram music test
+
+# Manual only. Not connected to the Rubika bot: no Rubika token, no Worker call, no artifact.
+on:
+  workflow_dispatch:
+    inputs:
+      query:
+        description: "TikTok / YouTube / Instagram link, or a song name"
+        required: true
+        type: string
+      audio_test:
+        description: "Also send 15 seconds of the found song back to the bot"
+        required: true
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rubika-agent-telegram-session
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install ffmpeg
+        timeout-minutes: 5
+        run: |
+          if ! { command -v ffmpeg >/dev/null && command -v ffprobe >/dev/null; }; then
+            sudo apt-get -o Acquire::Retries=3 install --no-install-recommends -y ffmpeg || {
+              sudo apt-get -o Acquire::Retries=3 update || true
+              sudo apt-get -o Acquire::Retries=3 install --no-install-recommends -y ffmpeg
+            }
+          fi
+      - name: Install browser control
+        run: python -m pip install --disable-pip-version-check -c requirements-lock.txt websocket-client
+      - name: Ask the Telegram bot
+        env:
+          TG_WEB_SESSION: ${{ secrets.TG_WEB_SESSION }}
+        run: python -m agent.source.tg_music
