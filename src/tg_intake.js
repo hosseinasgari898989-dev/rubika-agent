@@ -376,6 +376,7 @@ export async function handleTgGroup(env, ctx, ev, file) {
   const text = strip(ev.text || "");
   const bg = (promise) => ctx.waitUntil(promise.catch((error) => logError(env, { source: "worker", feature: "tg", stage: "intake", error: error?.name, detail: error?.message })));
   const help = async (kind, content) => {
+    if (await botStopped(env)) return; // a switched-off bot stays silent
     if (await firstSeen(env, "tg|help|" + kind + "|" + ev.chat + "|" + Math.floor(Date.now() / 60000))) await rb(env, "sendMessage", { chat_id: ev.chat, reply_to_message_id: ev.mid, ...content });
   };
   if (text === "/") { bg(help("dl", HELP_DL())); return false; } // the downloader keeps its own silent handling

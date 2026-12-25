@@ -15,6 +15,7 @@ export const BOT_POWER_WORKFLOWS = Object.freeze([
   "owner-digest-refresh.yml",
   "media-download.yml",
   "song-download.yml",
+  "tg-song.yml",
 ]);
 
 export async function isBotOff(db) {

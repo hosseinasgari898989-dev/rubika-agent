@@ -169,6 +169,11 @@ assert.equal(sql.prepare("SELECT kind FROM dl_links").get().kind, "tg");
 const done = await handleDlApi(new Request("https://w.example/api/dl/expired_done", { method: "POST", headers: { authorization: "Bearer " + TOKEN }, body: JSON.stringify({ id: sql.prepare("SELECT id FROM dl_links").get().id }) }), env);
 assert.equal(done.status, 200);
 
+// a switched-off bot sends no help
+fresh(); sql.exec("INSERT INTO panel_state(key,value) VALUES('bot_off','true')");
+await say("/"); await say("//"); await say("///");
+assert.equal(calls.length, 0);
+
 // auth
 assert.equal((await handleTgApi(new Request("https://w.example/api/tg/next", { method: "POST" }), env)).status, 401);
 console.log("all checks passed");
