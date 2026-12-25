@@ -448,7 +448,12 @@ def run(env=None):
     handled = 0
     try:
         while handled < MAX_JOBS and time.time() - started <= RUN_BUDGET_SECONDS:
-            answer = _api(env, "/api/tg/next", {})
+            try:
+                answer = _api(env, "/api/tg/next", {})
+            except Exception:
+                if not handled:
+                    raise
+                break  # a lost poll is not a failed run; a later choice still dispatches a new one
             item = answer.get("item")
             if not item:
                 # A member is still choosing: stay up (no new setup for the pick) and keep serving everyone else.
