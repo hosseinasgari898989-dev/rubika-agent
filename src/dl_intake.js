@@ -5,6 +5,7 @@
 import { parseDownloadRequest, parseQualityAnswer, parseYesNo } from "./dl_links.js";
 import { expirePendingQuestions } from "./dl_cron.js";
 import { rubikaRoute } from "./rubika_base.js";
+import { withStyle } from "./message_style.js";
 import { logError, logRubikaFailure } from "./error_log.js";
 import { removeStatus } from "./link_delivery.js";
 import { describeUpload } from "./upload_mode.js";
@@ -58,7 +59,7 @@ export async function rb(env, method, payload) {
     const headers = { "content-type": "application/json", ...(route.secret ? { "x-relay-secret": route.secret } : {}) };
     const res = await fetch(route.base + "/" + token + "/" + method, {
       method: "POST", headers,
-      body: JSON.stringify(payload), signal: AbortSignal.timeout(10000),
+      body: JSON.stringify(withStyle(method, payload)), signal: AbortSignal.timeout(10000),
     });
     const data = await res.json().catch(() => null);
     const ok = res.ok && data && data.status === "OK";
@@ -294,7 +295,7 @@ export async function takePendingAnswer(env, ev, kind, now = Date.now()) {
     }
     return null;
   }
-  if (ev.replyTo && String(ev.replyTo) !== String(row.ask_mid)) return null; // a reply to somebody else's message is not an answer
+  if (!ev.replyTo || String(ev.replyTo) !== String(row.ask_mid)) return null; // only a reply to the question itself is an answer
   return env.DB.prepare("DELETE FROM dl_pending WHERE chat_id = ? AND sender = ? AND kind = ? RETURNING key, platform, canonical, needs_resolve, req_mid, ask_mid").bind(ev.chat, ev.sender, kind).first();
 }
 
@@ -319,7 +320,7 @@ async function askQuality(env, ev, req, isOwner) {
   await ensureDlTables(env);
   void expirePendingQuestions(env).catch(() => {});
   if (!(await videoPossible(env, ev, req, isOwner))) return processRequest(env, ev, { ...req, quality: 480 }, isOwner); // shows the right refusal
-  const askMid = await sendQuestion(env, ev, "🎞 کیفیت ویدیو را بنویس (فقط عدد): ۳۶۰ یا ۴۸۰ یا ۷۲۰\nروی همین پیام ریپلای کن.\n⏱ تا ۳ دقیقه فرصت داری.");
+  const askMid = await sendQuestion(env, ev, "🎞 کیفیت ویدیو؟\n۳۶۰ ┃ ۴۸۰ ┃ ۷۲۰\nروی همین پیام فقط عدد را ریپلای کن\n⏱ ۳ دقیقه فرصت داری");
   if (!askMid) return processRequest(env, ev, { ...req, quality: 480 }, isOwner);
   await savePending(env, ev, "quality", req, askMid);
 }

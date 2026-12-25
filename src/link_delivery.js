@@ -3,11 +3,13 @@ import { logError } from "./error_log.js";
 
 export const DELIVERED_TEXT = "✅ ارسال شد.";
 export const LINK_URL_RE = /^https:\/\/mega\.(?:nz|io)\/file\/[A-Za-z0-9_-]{6,16}#[A-Za-z0-9_-]{20,80}$/;
+import { linkLabel } from "./message_style.js";
+
 export const DL_REMOTE_RE = /^\/Rubika-Agent\/tmp-links\/dl[0-9]{1,9}-[0-9a-f]{8}\.(?:mp4|jpg|jpeg|png|webp)$/;
 export const SONG_REMOTE_RE = /^\/Rubika-Agent\/tmp-links\/sg[0-9]{1,9}-[0-9a-f]{8}\.(?:mp3|m4a|aac|ogg|opus|wav|flac)$/;
 export const LINK_REASONS = ["over_limit", "bridge_limit", "upload_failed", "link_mode"];
 
-const TAIL = "\n⌛ لینک موقت است و حدود ۱ ساعت بعد حذف می‌شود.";
+const TAIL = "\n⌛ لینک موقت است و حدود ۱ تا ۲ ساعت بعد حذف می‌شود.";
 const HEAD = {
   dl: {
     over_limit: "📥 حجم ویدیو از حد ارسال مستقیم روبیکا بیشتر است؛ از این لینک دانلود کن:",
@@ -22,8 +24,21 @@ const HEAD = {
     link_mode: "🎵 آپلود روبیکا فعلاً مشکل دارد؛ از این لینک دانلود کن:",
   },
 };
-export const linkText = (kind, reason, url, caption = "") =>
-  (caption ? caption + "\n\n" : "") + HEAD[kind][LINK_REASONS.includes(reason) ? reason : "upload_failed"] + "\n" + url + TAIL;
+const TITLE = "𝔓𝔒𝔓𝔜 𝔓𝔏𝔄𝔜𝔗ℑ𝔐𝔈 ✦ ";
+const LINE = "✫───୨୧───✫";
+export const linkText = (kind, reason, url, caption = "") => {
+  const head = HEAD[kind][LINK_REASONS.includes(reason) ? reason : "upload_failed"];
+  const lines = caption ? caption.split("\n") : [TITLE + (kind === "song" ? "🎧 آهنگ" : "📥 دانلودر"), LINE];
+  // the download link comes first, Shazam goes last
+  const shazam = lines.find((l) => l.startsWith("🔗 "));
+  const foot = lines.find((l) => l.startsWith("♡"));
+  return [
+    ...lines.filter((l) => l !== shazam && l !== foot), "",
+    head, kind === "song" ? "⬇️ دانلود آهنگ:" : "⬇️ دانلود ویدیو:", url + TAIL,
+    ...(shazam ? ["", linkLabel(shazam.slice(3)), shazam.slice(3)] : []),
+    ...(foot ? [foot] : []),
+  ].join("\n");
+};
 
 // Removes the "preparing" status message after delivery. A failed delete is logged; if Rubika answered and
 // refused it, the message is edited instead, so it never keeps saying "preparing". No edit after a timeout.

@@ -3,6 +3,7 @@ import { handleSongGroup, ensureSongTables, parseSongOwnerCommand, runSongOwnerC
 import { parseSongRequest } from "../src/song_links.js";
 import { ensureDlTables, resetDlTablesFlagForTests, PENDING_EXPIRED_TEXT } from "../src/dl_intake.js";
 import { parseYesNo } from "../src/dl_links.js";
+import { handleSongApi } from "../src/song_api.js";
 
 let n = 0, bad = 0;
 const ok = (c, m) => { n++; if (!c) { bad++; console.log("FAIL:", m); } };
@@ -10,6 +11,7 @@ const ok = (c, m) => { n++; if (!c) { bad++; console.log("FAIL:", m); } };
 function makeDB(){ const db=new DatabaseSync(":memory:"); db.exec("CREATE TABLE panel_state (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT); CREATE TABLE panel_events (event_key TEXT PRIMARY KEY, created_at TEXT DEFAULT (datetime('now'))); CREATE TABLE panel_owner (id INTEGER PRIMARY KEY, chat_id TEXT);"); const prepare=(sql)=>{ let bound=[]; const st={ bind(...a){bound=a;return st;}, async first(){return db.prepare(sql).get(...bound) ?? null;}, async all(){return {results: db.prepare(sql).all(...bound).map(r=>({...r}))};}, async run(){const r=db.prepare(sql).run(...bound);return {meta:{changes:Number(r.changes)}};} }; return st; }; return {db, prepare, batch: async (stmts)=>{ for (const s of stmts) await s.run(); return []; }}; }
 
 const GROUP = "g0HOrsP0541eac40b98b1ac48a542eac";
+const unstyled = (b) => (b && typeof b.text === "string" ? { ...b, text: b.text.replaceAll("\n\u200c", "؛ ") } : b); // compare the words; the layout has its own check
 const IG1 = "https://www.instagram.com/reel/AAA111/";
 const IG2 = "https://www.instagram.com/reel/BBB222/";
 const IG3 = "https://www.instagram.com/reel/CCC333/";
@@ -27,7 +29,7 @@ function setup(extra = {}, { enabled = true } = {}) {
   env = { DB: { prepare: h.prepare, batch: h.batch }, RUBIKA_TOKEN: "TESTTOKEN", GITHUB_DISPATCH_TOKEN: "GHTOKEN", ...extra };
   calls = []; pending = []; midSeq = 1000; gh = { status: 204 };
   globalThis.fetch = async (url, init) => {
-    const body = init && init.body ? JSON.parse(init.body) : null;
+    const body = init && init.body ? unstyled(JSON.parse(init.body)) : null;
     if (String(url).startsWith("https://botapi.rubika.ir/v3/TESTTOKEN/")) {
       const method = String(url).split("/").pop();
       const fail = method === "sendFile" && body && body.file_id === "STALE";
@@ -560,6 +562,34 @@ await send(ev({ text: "// " + IG1, sender: "u1" }));
 ok(jobs().length === 2, "a job from before UTC midnight does not use today's cap");
 await send(ev({ text: "// " + IG2, sender: "u2" }));
 ok(jobs().length === 2 && rbc("sendMessage").pop().body.text.includes("سقف"), "a job created today uses today's cap");
+
+// ---- a yes/no without a reply is ignored
+setup();
+await enableDownloaderForSongTest();
+await send(ev({ text: "// " + IG1, sender: "u1" }));
+ok((await send(ev({ text: "بله", sender: "u1" }))) === false && jobs().length === 0 && dlJobs().length === 0, "a yes without a reply queues nothing");
+
+// ---- a runner that dies before the finder starts closes one waiting job
+setup({ AGENT_API_TOKEN: "t".repeat(40) });
+await send(ev({ text: "// " + IG1, sender: "u1" }));
+await send(ev({ text: "// " + IG2, sender: "u2" }));
+const abortRun = async () => (await handleSongApi(new Request("https://w.example/api/song/abort", { method: "POST", headers: { authorization: "Bearer " + "t".repeat(40) }, body: "{}" }), env)).json();
+calls.length = 0;
+ok((await abortRun()).updated === true, "abort closes a job");
+ok(jobs()[0].status === "failed" && jobs()[0].error === "runner_failed" && jobs()[1].status === "queued", "only the oldest waiting job is closed");
+ok(rows("SELECT last_at FROM song_members WHERE user_guid='u1'")[0].last_at === 0, "abort refunds the member");
+ok(rbc("editMessageText").length === 1 && rbc("editMessageText")[0].body.text.includes("❌"), "abort tells the member");
+
+// ---- an old cached caption is shown in the new layout
+setup();
+resetDlTablesFlagForTests();
+await ensureSongTables(env);
+h.db.prepare("INSERT INTO song_cache VALUES(?,?,?,?)").run(parseSongRequest("// " + IG1).key, "OLD_FILE", "H\n🎵 T\n🔗 https://www.shazam.com/track/1\n♡ f", Date.now());
+await send(ev({ text: "// " + IG1, sender: "u1" }));
+{
+  const sent = rbc("sendFile")[0].body;
+  ok(!sent.text.includes("🔗") && sent.text.includes("🔎 شزم:") && sent.metadata.meta_data_parts.length === 1, "old cached caption uses the new layout");
+}
 
 globalThis.fetch = realFetch;
 if (bad) { console.log(`${bad} of ${n} checks failed`); process.exit(1); }

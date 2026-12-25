@@ -7,6 +7,7 @@ import { expirePendingQuestions } from "../src/dl_cron.js";
 
 Math.random = () => 0.99; // keep the 2% random cleanup in dl_intake.js out of the checks (it made this test flaky)
 const GROUP = "g0HOrsP0541eac40b98b1ac48a542eac";
+const unstyled = (b) => (b && typeof b.text === "string" ? { ...b, text: b.text.replaceAll("\n\u200c", "؛ ") } : b); // compare the words; the layout has its own check
 const OWNER = "u0OWNER";
 
 function makeDB() {
@@ -33,7 +34,7 @@ let sendFileOk = true;
 let counter = 0;
 globalThis.fetch = async (url, opts) => {
   const u = String(url);
-  const body = opts && opts.body ? JSON.parse(opts.body) : {};
+  const body = opts && opts.body ? unstyled(JSON.parse(opts.body)) : {};
   calls.push({ url: u, body, headers: opts && opts.headers });
   if (isGithub(u)) return new Response(dispatchStatus === 204 ? null : "{}", { status: dispatchStatus });
   if (u.includes("/sendFile") && !sendFileOk) return new Response(JSON.stringify({ status: "ERROR" }), { status: 200 });
@@ -319,7 +320,7 @@ async function freshWithDlTables(extraEnv = {}) {
   assert.equal(rows[0].ask_mid, rubika("sendMessage")[0].responseMessageId);
   assert.equal(jobs(env).length, 0);
   assert.equal(texts().length, 1);
-  assert.equal(texts()[0], "🎞 کیفیت ویدیو را بنویس (فقط عدد): ۳۶۰ یا ۴۸۰ یا ۷۲۰\nروی همین پیام ریپلای کن.\n⏱ تا ۳ دقیقه فرصت داری.");
+  assert.equal(texts()[0], "🎞 کیفیت ویدیو؟\n۳۶۰ ┃ ۴۸۰ ┃ ۷۲۰\nروی همین پیام فقط عدد را ریپلای کن\n⏱ ۳ دقیقه فرصت داری");
   assert.equal(rubika("sendMessage")[0].body.reply_to_message_id, linkEvent.mid);
   assert.equal(github().length, 0);
 }
@@ -330,7 +331,10 @@ async function freshWithDlTables(extraEnv = {}) {
   const linkEvent = ev("/ https://www.youtube.com/watch?v=abcdefghijk", "u0ANSWER");
   await send(env, linkEvent);
   const askMid = env.DB.db.prepare("SELECT ask_mid FROM dl_pending WHERE sender='u0ANSWER'").get().ask_mid;
-  const answerEvent = ev("720", "u0ANSWER");
+  assert.equal(await send(env, ev("720", "u0ANSWER")), false, "a number without a reply is not an answer");
+  assert.equal(env.DB.db.prepare("SELECT COUNT(*) AS c FROM dl_pending").get().c, 1);
+  assert.equal(jobs(env).length, 0);
+  const answerEvent = ev("720", "u0ANSWER"); answerEvent.replyTo = askMid;
   assert.equal(await send(env, answerEvent), true);
   const videoJobs = jobs(env);
   assert.equal(videoJobs.length, 1);

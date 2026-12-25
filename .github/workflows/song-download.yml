@@ -50,7 +50,13 @@ jobs:
       - name: Check Node runtime
         run: node --version
       - name: Find and send songs
+        id: find
         run: python -m agent.source.song_download
+      - name: Close the waiting song job
+        if: failure() && steps.find.outcome == 'skipped'
+        continue-on-error: true
+        run: |
+          curl -fsS --max-time 20 -X POST -H "Authorization: Bearer $AGENT_API_TOKEN" -H "content-type: application/json" -d '{}' "$AGENT_API_BASE_URL/api/song/abort"
       - name: Record failure in the error log
         if: failure()
         continue-on-error: true

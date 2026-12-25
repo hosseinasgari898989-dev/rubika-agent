@@ -8,6 +8,7 @@ import { cleanupCaches, CACHE_KEEP_MS, CACHE_BATCH, LEGACY_YT_CUTOFF_MS } from "
 import { handleDlGroup, LOWER_QUALITY_CANCEL_TEXT, PENDING_EXPIRED_TEXT, PENDING_REPLACED_TEXT, lowerQualityQuestionText, resetDlTablesFlagForTests, runDlOwnerCommand, savePending, settleStuckSending } from "../src/dl_intake.js";
 import { handleSongGroup, resetSongTablesForTests, ensureSongTables } from "../src/song_intake.js";
 
+const unstyled = (b) => (b && typeof b.text === "string" ? { ...b, text: b.text.replaceAll("\n\u200c", "؛ ") } : b); // compare the words; the layout has its own check
 const TOKEN = "t".repeat(40);
 const DL_API_SOURCE = readFileSync(new URL("../src/dl_api.js", import.meta.url), "utf8");
 const sourceObjectText = (key) => {
@@ -50,7 +51,7 @@ globalThis.fetch = async (url, opts) => {
   if (parsed.hostname === "botapi.rubika.ir" && method === "sendMessage") {
     data = { message_id: "rubika-message-" + (++generatedMessageId) };
   }
-  calls.push({ method, url: urlText, body: JSON.parse(opts.body), data });
+  calls.push({ method, url: urlText, body: unstyled(JSON.parse(opts.body)), data });
   if (parsed.hostname === "botapi.rubika.ir" && failedRubikaMethods.has(method)) {
     return new Response(JSON.stringify({ status: "ERROR", data }), { status: 200 });
   }
