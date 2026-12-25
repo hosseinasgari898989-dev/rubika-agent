@@ -6,6 +6,8 @@ import { handleArtApi } from "./art_api.js";
 import { handleDlApi } from "./dl_api.js";
 import { handleBackupApi } from "./backup_api.js";
 import { handleSongApi } from "./song_api.js";
+import { handleTgApi } from "./tg_api.js";
+import { settleTgJobs } from "./tg_intake.js";
 import { runD1Guard } from "./d1_guard.js";
 import { expirePendingQuestions, runDlLinkCleanupDispatch } from "./dl_cron.js";
 import { settleStuckSending } from "./dl_intake.js";
@@ -33,6 +35,10 @@ export default {
       if (pathname.startsWith("/api/song/")) {
         const songResponse = await handleSongApi(request, env);
         if (songResponse) return songResponse;
+      }
+      if (pathname.startsWith("/api/tg/")) {
+        const tgResponse = await handleTgApi(request, env);
+        if (tgResponse) return tgResponse;
       }
       if (pathname.startsWith("/api/art/")) {
         const apiResponse = await handleArtApi(request, env);
@@ -67,6 +73,8 @@ export default {
       if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(questions); else await questions;
       const stuckSending = settleStuckSending(env).catch(failed("stuck_sending"));
       if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(stuckSending); else await stuckSending;
+      const tgJobs = settleTgJobs(env).catch(failed("tg_jobs"));
+      if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(tgJobs); else await tgJobs;
       const cleanup = runDlLinkCleanupDispatch(env).catch(failed("link_cleanup"));
       if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(cleanup); else await cleanup;
       const caches = cleanupCaches(env).catch(failed("caches"));
