@@ -340,28 +340,30 @@ async function handleChoice(env, ev, job, text) {
   let choices = [];
   try { choices = JSON.parse(job.choices || "[]"); } catch { /* broken row: the range message below */ }
   const reply = (content) => rb(env, "sendMessage", { chat_id: ev.chat, reply_to_message_id: ev.mid, ...content });
-  const queue = async (sql, ...args) => {
-    const r = await env.DB.prepare("UPDATE tg_jobs SET status = 'queued', queued_at = ?, " + sql + " WHERE id = ? AND status = 'choosing'").bind(now, ...args, job.id).run();
+  // One click wins: "sending" holds the list while the cache is checked and the progress line is written.
+  const claim = async () => {
+    const r = await env.DB.prepare("UPDATE tg_jobs SET status = 'sending', progress_at = ? WHERE id = ? AND status = 'choosing'").bind(now, job.id).run();
     return r.meta?.changes === 1;
   };
-  const go = async (content) => {
-    await rb(env, "deleteMessage", { chat_id: ev.chat, message_id: ev.mid });
+  const go = async (content, sql, ...args) => {
     await show(env, job, content);
+    const r = await env.DB.prepare("UPDATE tg_jobs SET status = 'queued', queued_at = ?, " + sql + " WHERE id = ? AND status = 'sending'").bind(now, ...args, job.id).run();
+    if (r.meta?.changes !== 1) return;
+    await rb(env, "deleteMessage", { chat_id: ev.chat, message_id: ev.mid });
     if (await dispatchTgWorkflow(env)) return;
     await env.DB.prepare("UPDATE tg_jobs SET status = 'failed', error = 'dispatch_late', done_at = ? WHERE id = ? AND status = 'queued'").bind(Date.now(), job.id).run();
     await show(env, job, note("❌ شروع دانلود ممکن نشد", "کمی بعد دوباره امتحان کن."));
   };
   if (text === "بیشتر") {
     if (!job.has_more || Number(job.pages) >= MAX_PAGES) return void (await reply(note("❌ آهنگ بیشتری نیست", "یکی از عددهای همین لیست را ریپلای کن.")));
-    if (await queue("mode = 'more', pages = pages + 1")) await go(styled(["⏳ آهنگ‌های بیشتر…"]));
+    if (await claim()) await go(styled(["⏳ آهنگ‌های بیشتر…"]), "mode = 'more', pages = pages + 1");
     return;
   }
   const n = Number(fromFa(text));
   if (!Number.isInteger(n) || n < 1 || n > choices.length) return void (await reply(note("❌ عدد باید بین ۱ تا " + toFa(choices.length) + " باشد")));
   const title = String(choices[n - 1]);
   const key = "tg:t:" + normTitle(title);
-  const claimed = await env.DB.prepare("UPDATE tg_jobs SET status = 'sending', progress_at = ? WHERE id = ? AND status = 'choosing'").bind(now, job.id).run();
-  if (claimed.meta?.changes !== 1) return;
+  if (!(await claim())) return;
   const cached = await sendCached(env, ev.chat, job.reply_mid, key);
   if (cached === "sent" || cached === "unknown") {
     await env.DB.prepare("UPDATE tg_jobs SET status = ?, done_at = ? WHERE id = ?").bind(cached === "sent" ? "done" : "uncertain", now, job.id).run();
@@ -370,8 +372,7 @@ async function handleChoice(env, ev, job, text) {
     else await show(env, job, UNKNOWN_NOTE());
     return;
   }
-  await env.DB.prepare("UPDATE tg_jobs SET status = 'choosing' WHERE id = ? AND status = 'sending'").bind(job.id).run();
-  if (await queue("mode = 'pick', title = ?, key = ?", title, key)) await go(styled([["🎵 " + cleanTitle(title), "b"], "⏳ در حال گرفتن آهنگ…"]));
+  await go(styled([["🎵 " + cleanTitle(title), "b"], "⏳ در حال گرفتن آهنگ…"]), "mode = 'pick', title = ?, key = ?", title, key);
 }
 
 export function cleanTitle(title) {

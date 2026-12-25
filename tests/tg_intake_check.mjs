@@ -137,6 +137,19 @@ assert.equal(jobs().length, 1); assert.equal(sent("sendFile").length, 1); assert
 calls = []; sendFail = "sendFile"; await say("/// " + link, { sender: "u3" });
 assert.equal(sent("sendFile").length, 1); assert.equal(jobs().length, 1); assert.match(texts(), /نامعلوم/);
 
+// the runner is told to keep polling only while a list can still be answered; a choice goes before a new search
+fresh(); await say("/// x"); a = (await api("next")).item;
+await api("mark", { id: a.id, status: "list", choices: ["A — b"], tg_mid: 3 });
+let next = await api("next"); assert.deepEqual([next.item, next.choosing], [null, true]);
+sql.exec("UPDATE tg_jobs SET ask_at = ask_at - 200000");
+assert.equal((await api("next")).choosing, false);
+fresh(); await say("/// x"); a = (await api("next")).item;
+await api("mark", { id: a.id, status: "list", choices: ["A — b"], tg_mid: 3 });
+await say("/// y", { sender: "u2" }); await say("1", { replyTo: jobs()[0].status_mid });
+next = (await api("next")).item;
+assert.deepEqual([next.id, next.mode, next.tg_mid, next.pages, next.wait], [a.id, "pick", 3, 1, 0]); assert.ok(next.search_wait > 0);
+await api("mark", { id: a.id, status: "failed", error: "wrong_song" }); assert.match(texts(), /با انتخابت یکی نبود/);
+
 // expiry of a list
 fresh(); await say("/// x"); a = (await api("next")).item;
 await api("mark", { id: a.id, status: "list", choices: ["A — b"], tg_mid: 3 });

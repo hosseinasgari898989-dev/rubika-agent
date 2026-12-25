@@ -4,7 +4,7 @@ import { ensureDlTables } from "./dl_intake.js";
 import { logError } from "./error_log.js";
 import { recordUpload, uploadModes } from "./upload_mode.js";
 import { deliverLink, removeStatus, linkText, LINK_REASONS, LINK_URL_RE, SONG_REMOTE_RE } from "./link_delivery.js";
-import { ctEq, toFa, styled, note, cleanTitle, show, notifyOwner, fallbackToSong, ensureTgTables, settleTgJobs, getState, setState, botStopped, pausedUntil, QUEUE_MS } from "./tg_intake.js";
+import { ctEq, toFa, styled, note, cleanTitle, show, notifyOwner, fallbackToSong, ensureTgTables, settleTgJobs, getState, setState, botStopped, pausedUntil, QUEUE_MS, CHOOSE_MS } from "./tg_intake.js";
 
 export const TG_GAP_MS = 60 * 1000;
 const FLOOD_PAUSE_MS = 6 * 3600 * 1000;
@@ -16,6 +16,7 @@ const FAIL = {
   timeout: "❌ ربات آهنگ جواب نداد",
   not_found: "❌ نتیجه‌ای پیدا نشد",
   choice_gone: "❌ آن گزینه دیگر در دسترس نیست",
+  wrong_song: "❌ آهنگ دریافتی با انتخابت یکی نبود",
   input_failed: "❌ دریافت ویس/ویدیو انجام نشد",
   no_audio_input: "❌ این ویدیو صدا ندارد",
   flood: "⏸ موزیک‌یاب حرفه‌ای موقتاً استراحت می‌کند",
@@ -45,16 +46,21 @@ export async function handleTgApi(request, env) {
   const action = url.pathname.slice("/api/tg/".length);
   if (action === "next") {
     await settleTgJobs(env, now);
-    if ((await getState(env, "tg_enabled")) !== "true" || (await botStopped(env)) || (await pausedUntil(env)) > now) return json({ ok: true, item: null });
-    const job = await env.DB.prepare("UPDATE tg_jobs SET status = 'running', claimed_at = ? WHERE id = (SELECT id FROM tg_jobs WHERE status = 'queued' AND queued_at > ? ORDER BY queued_at, id LIMIT 1) AND status = 'queued' RETURNING *")
+    if ((await getState(env, "tg_enabled")) !== "true" || (await botStopped(env)) || (await pausedUntil(env)) > now) return json({ ok: true, item: null, choosing: false });
+    const job = await env.DB.prepare("UPDATE tg_jobs SET status = 'running', claimed_at = ? WHERE id = (SELECT id FROM tg_jobs WHERE status = 'queued' AND queued_at > ? ORDER BY mode IN ('pick','more') DESC, queued_at, id LIMIT 1) AND status = 'queued' RETURNING *")
       .bind(now, now - QUEUE_MS).first();
-    if (!job) return json({ ok: true, item: null });
+    if (!job) {
+      // True while somebody can still pick from a list: the runner then keeps polling (read only).
+      const open = await env.DB.prepare("SELECT 1 AS x FROM tg_jobs WHERE status = 'choosing' AND ask_at >= ? LIMIT 1").bind(now - CHOOSE_MS).first();
+      return json({ ok: true, item: null, choosing: Boolean(open) });
+    }
     const last = Number(await getState(env, "tg_last_at")) || 0;
-    const wait = ["pick", "more"].includes(job.mode) ? 0 : Math.max(0, Math.ceil((last + TG_GAP_MS - now) / 1000));
+    const gap = Math.max(0, Math.ceil((last + TG_GAP_MS - now) / 1000));
+    const wait = ["pick", "more"].includes(job.mode) ? 0 : gap;
     await setState(env, "tg_last_at", now + wait * 1000);
     let choices = [];
     try { choices = JSON.parse(job.choices || "[]"); } catch { choices = []; }
-    return json({ ok: true, item: { id: job.id, mode: job.mode, query: job.query, title: job.title, choices, tg_mid: job.tg_mid, file_id: job.file_id, file_name: job.file_name, file_size: job.file_size, chat_id: job.chat_id, reply_mid: job.reply_mid, wait, upload_mode: await uploadModes(env, "song", now) } });
+    return json({ ok: true, item: { id: job.id, mode: job.mode, query: job.query, title: job.title, choices, tg_mid: job.tg_mid, pages: job.pages, search_wait: gap, file_id: job.file_id, file_name: job.file_name, file_size: job.file_size, chat_id: job.chat_id, reply_mid: job.reply_mid, wait, upload_mode: await uploadModes(env, "song", now) } });
   }
   let body;
   try { body = await request.json(); } catch { return json({ ok: false, error: "bad_json" }, 400); }

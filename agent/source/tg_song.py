@@ -24,8 +24,9 @@ from agent.source import tg_music as tg
 from agent.source.art_publish import _api, _rubika, publishing_allowed
 from agent.source.tg_web import TgError, Web, unpack_session
 
-MAX_JOBS = 5
-RUN_BUDGET_SECONDS = 900
+MAX_JOBS = 10  # a list, "more" and the pick are separate jobs
+RUN_BUDGET_SECONDS = 900  # no new job or poll after this; the Worker dispatch of the choice then starts a new run
+POLL_SECONDS = 5
 ANSWER_SECONDS = 100
 MAX_CHOICES = 10
 STOP_CODES = {"flood", "not_logged_in", "bad_session", "no_session", "needs_join"}
@@ -146,21 +147,63 @@ def ask_name(web, query):
     return kind, message, baseline
 
 
+def is_stale(web, mid):
+    """True when something else was searched after this list (our own messages are newer than it)."""
+    return bool(web.js(tg.MSG + ".some(e=>e.classList.contains('own')&&+e.dataset.messageId>%d)" % mid))
+
+
+def current_list(web, item):
+    """The remembered list message, or None when it is gone or stale."""
+    mid = int(item.get("tg_mid") or 0)
+    message = message_by_id(web, mid) if mid else None
+    return None if not message or is_stale(web, mid) else message
+
+
+def search_again(web, item, title=""):
+    """A fresh list for the same name, paged forward to the member's page (or until the title is there)."""
+    time.sleep(min(60, max(0, int(item.get("search_wait") or 0))))  # keep the gap between Telegram searches
+    kind, message, _ = ask_name(web, item.get("query") or "")
+    if kind != "list":
+        raise TgError("CHOICE_GONE")
+    reached = 1
+    while reached < int(item.get("pages") or 1) and title not in message["buttons"]:
+        following = next_page(web, {"tg_mid": message["id"]})
+        if not following:
+            break
+        message, reached = following, reached + 1
+    return message, reached
+
+
 def pick(web, item):
-    """Click the chosen title on the remembered list; search again once if that message is gone."""
-    mid, title = int(item.get("tg_mid") or 0), str(item.get("title") or "")
-    message = message_by_id(web, mid)
+    """Click the chosen title on its own list; search again when that list is gone or stale."""
+    title = str(item.get("title") or "")
     if not title:
         raise TgError("CHOICE_GONE")
+    message = current_list(web, item)
     if not message or title not in message["buttons"]:
-        kind, message, baseline = ask_name(web, item.get("query") or "")
-        if kind != "list" or title not in message["buttons"]:
+        message, _ = search_again(web, item, title)
+        if title not in message["buttons"]:
             raise TgError("CHOICE_GONE")
-        mid = message["id"]
     baseline = tg.settled_last_id(web)
-    click_button(web, mid, title)
+    click_button(web, message["id"], title)
     wait_answer(web, baseline, "pick")
     return baseline
+
+
+def more_list(web, item):
+    """(message, extra report fields) for "more songs"."""
+    message = current_list(web, item)
+    if message:
+        following = next_page(web, {"tg_mid": message["id"]})
+        if following:
+            return following, {}
+    else:
+        message, reached = search_again(web, item)  # "" is never a button: pages all the way
+        if reached >= int(item.get("pages") or 1):
+            return message, {}
+    if not item.get("choices"):
+        raise TgError("CHOICE_GONE")
+    return message, {"choices": item["choices"], "more": False}  # no further page: keep the member's list
 
 
 def next_page(web, item):
@@ -252,6 +295,25 @@ def fetch_answer(web, baseline, folder):
     return path
 
 
+def _words(text):
+    """Words of a name, grouped by script, so a Persian title is never compared with a Latin tag."""
+    text = str(text or "").casefold().replace("ي", "ی").replace("ك", "ک")
+    found = {}
+    for word in re.findall(r"[^\W\d_]{3,}", text):
+        found.setdefault("fa" if "\u0600" <= word[0] <= "\u06ff" else "latin" if word[0] < "\u0250" else "other", set()).add(word)
+    return found
+
+
+def same_song(info, chosen):
+    """False only when the file tags clearly name something else than the chosen "Title — Artist" button."""
+    tags = _words("%s %s" % (info.get("title", ""), info.get("artist", "")))
+    wanted = _words(chosen)
+    shared = [script for script in tags if script in wanted]
+    if not shared:
+        return True  # nothing comparable
+    return any(a.startswith(b) or b.startswith(a) for s in shared for a in tags[s] for b in wanted[s])
+
+
 def describe(info, title):
     """Title and artist from the file tags, else from the chosen button ("Title — Artist")."""
     name, _, artist = str(title or "").partition("—")
@@ -341,13 +403,8 @@ def process(env, web, peer, item, folder):
         raise TgError("CHAT_NOT_VERIFIED")
     mode = item["mode"]
     if mode == "more":
-        message = next_page(web, item)
-        if message:
-            return _report_list(env, item, message)
-        old = message_by_id(web, int(item.get("tg_mid") or 0))
-        if not item.get("choices") or not old:
-            raise TgError("CHOICE_GONE")
-        return _report_list(env, item, old, choices=item["choices"], more=False)
+        message, extra = more_list(web, item)
+        return _report_list(env, item, message, **extra)
     if mode == "pick":
         _progress(env, item, "download")
         baseline = pick(web, item)
@@ -371,6 +428,8 @@ def process(env, web, peer, item, folder):
         raise TgError("INTERNAL")
     path = fetch_answer(web, baseline, folder)
     info = tg.inspect_audio(path)
+    if mode == "pick" and not same_song(info, item.get("title")):
+        raise TgError("WRONG_SONG")
     _progress(env, item, "upload")
     return deliver(env, item, path, info, folder)
 
@@ -386,13 +445,18 @@ def run(env=None):
         return 0
     web = peer = None
     started = time.time()
+    handled = 0
     try:
-        for _ in range(MAX_JOBS):
-            if time.time() - started > RUN_BUDGET_SECONDS:
-                break
-            item = _api(env, "/api/tg/next", {}).get("item")
+        while handled < MAX_JOBS and time.time() - started <= RUN_BUDGET_SECONDS:
+            answer = _api(env, "/api/tg/next", {})
+            item = answer.get("item")
             if not item:
-                break
+                # A member is still choosing: stay up (no new setup for the pick) and keep serving everyone else.
+                if not (handled and answer.get("choosing")):
+                    break
+                time.sleep(POLL_SECONDS)
+                continue
+            handled += 1
             try:
                 time.sleep(min(60, max(0, int(item.get("wait") or 0))))
                 if web is None:

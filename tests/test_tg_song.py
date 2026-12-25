@@ -81,6 +81,51 @@ class PickTest(unittest.TestCase):
         self.assertEqual(clicks, [(15, "A — B")])
 
 
+class StaleListTest(unittest.TestCase):
+    """A list older than a later search is never clicked: it is searched again."""
+
+    def run_step(self, step, item, pages, stale=True):
+        clicks, queue = [], list(pages)
+        with mock.patch.object(ts, "message_by_id", return_value=msg(7, ["A — B"])), mock.patch.object(ts, "is_stale", return_value=stale), \
+                mock.patch.object(ts.tg, "settled_last_id", return_value=20), mock.patch.object(ts, "wait_answer"), \
+                mock.patch.object(ts, "time", Clock()), mock.patch.object(ts, "ask_name", return_value=("list", queue.pop(0), 10)) as asked, \
+                mock.patch.object(ts, "next_page", side_effect=lambda web, item: queue.pop(0) if queue else None), \
+                mock.patch.object(ts, "click_button", lambda web, mid, label: clicks.append((mid, label))):
+            return step(None, item), clicks, asked.call_count
+
+    def test_pick_searches_again_and_pages_to_the_title(self):
+        item = {"tg_mid": 7, "title": "C — D", "query": "q", "pages": 2}
+        _, clicks, asked = self.run_step(ts.pick, item, [msg(30, ["A — B"]), msg(31, ["C — D"])])
+        self.assertEqual((clicks, asked), ([(31, "C — D")], 1))
+
+    def test_a_current_list_is_clicked_directly(self):
+        item = {"tg_mid": 7, "title": "A — B", "query": "q"}
+        _, clicks, asked = self.run_step(ts.pick, item, [msg(30, ["X — Y"])], stale=False)
+        self.assertEqual((clicks, asked), ([(7, "A — B")], 0))
+
+    def test_more_on_a_stale_list_searches_again(self):
+        item = {"tg_mid": 7, "query": "q", "pages": 2, "choices": ["A — B"]}
+        (message, extra), _, asked = self.run_step(ts.more_list, item, [msg(30, ["A — B"]), msg(31, ["E — F"])])
+        self.assertEqual((message["id"], extra, asked), (31, {}, 1))
+        (message, extra), _, _ = self.run_step(ts.more_list, item, [msg(30, ["A — B"])])
+        self.assertEqual((message["id"], extra), (30, {"choices": ["A — B"], "more": False}))
+
+
+class TitleCheckTest(unittest.TestCase):
+    def test_only_a_clear_mismatch_is_rejected(self):
+        tags = lambda title, artist="-": {"title": title, "artist": artist}  # noqa: E731
+        for info, chosen, expected in (
+                (tags("Bloody Mary", "Lady Gaga"), "Bloody Mary — Lady Gaga", True),
+                (tags("Blooded"), "Blood — X", True),
+                (tags("-"), "Bloody Mary — Lady Gaga", True),
+                (tags("Bloody Mary"), "مریم — کسی", True),
+                (tags("Shape of You", "Ed Sheeran"), "Bloody Mary — Lady Gaga", False),
+                (tags("دل دیوانه", "ويگن"), "دل دیوانه — ویگن", True),
+                (tags("گل سنگ", "هایده"), "دریاچه — معین", False)):
+            with self.subTest(chosen=chosen, info=info):
+                self.assertEqual(ts.same_song(info, chosen), expected)
+
+
 class DeliverTest(unittest.TestCase):
     def deliver(self, upload=None, send=None, mode=None):
         marks = []
@@ -152,6 +197,29 @@ class RunTest(unittest.TestCase):
     def test_one_failure_does_not_stop_the_queue(self):
         marks, _ = self.run_with([{"id": 1}, {"id": 2}], [TgError("TIMEOUT"), "done"])
         self.assertEqual(marks, [(1, "failed", "timeout")])
+
+    def test_the_run_stays_alive_while_someone_is_choosing(self):
+        answers = [{"item": {"id": 1}}, {"item": None, "choosing": True}, {"item": {"id": 2}}, {"item": None, "choosing": False}]
+        calls, done = [], []
+
+        def api(env, path, payload):
+            calls.append(path)
+            return answers.pop(0) if path == "/api/tg/next" else {"ok": True}
+
+        with mock.patch.object(ts, "_api", api), mock.patch.object(ts, "publishing_allowed", return_value=True), \
+                mock.patch.object(ts, "Web") as web, mock.patch.object(ts, "unpack_session", return_value={}), \
+                mock.patch.object(ts.tg, "open_chat", return_value="#1"), \
+                mock.patch.object(ts, "process", side_effect=lambda env, web, peer, item, folder: done.append(item["id"])), \
+                mock.patch.object(ts.time, "sleep") as sleep:
+            ts.run(dict(ENV))
+        self.assertEqual((done, answers, web.call_count), ([1, 2], [], 1))
+        self.assertIn(mock.call(ts.POLL_SECONDS), sleep.call_args_list)
+
+    def test_an_empty_queue_does_not_poll(self):
+        with mock.patch.object(ts, "_api", return_value={"item": None, "choosing": True}) as api, \
+                mock.patch.object(ts, "publishing_allowed", return_value=True), mock.patch.object(ts, "Web") as web:
+            ts.run(dict(ENV))
+        self.assertEqual((api.call_count, web.called), (1, False))
 
     def test_flood_stops_the_run(self):
         marks, left = self.run_with([{"id": 1}, {"id": 2}], [TgError("FLOOD")])
