@@ -3,6 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import * as intake from "../src/tg_intake.js";
 import { handleTgApi } from "../src/tg_api.js";
 import { handleDlApi } from "../src/dl_api.js";
+import { runSongOwnerCommand } from "../src/song_intake.js";
 
 const { handleTgGroup, parseTgRequest, parseTgOwnerCommand, runTgOwnerCommand, settleTgJobs, styled } = intake;
 const GROUP = "g0HOrsP0541eac40b98b1ac48a542eac";
@@ -196,6 +197,16 @@ await settleTgJobs(env);
 assert.deepEqual(sql.prepare("SELECT key FROM song_cache ORDER BY key").all().map((r) => r.key), ["f:abc", "tg:t:a - b", "tg:tt:1"]);
 cache("tg:f:new"); await settleTgJobs(env);
 assert.equal(sql.prepare("SELECT COUNT(*) AS c FROM song_cache WHERE key='tg:f:new'").get().c, 1);
+
+// status, group cap command, and /ابزارها show the same numbers
+fresh();
+assert.deepEqual(parseTgOwnerCommand("/حرفه‌ای سقف ۵"), { action: "cap", n: 5 });
+for (const wrong of ["/حرفه‌ای سقف 0", "/حرفه‌ای سقف 101", "/حرفه‌ای سقف"]) assert.equal(parseTgOwnerCommand(wrong), null);
+let status = await runTgOwnerCommand(env, { action: "cap", n: 1 });
+assert.match(status, /امروز: ۰ از ۱ درخواست/); assert.match(status, /• ارسال — بدون پل: آپلود ✅/);
+await say("/// a"); await say("/// b", { sender: "u2" }); assert.equal(jobs().length, 1); assert.match(texts(), /سقف امروز/);
+const tools = await runSongOwnerCommand(env, { action: "tools" });
+assert.match(tools, /\/\/\/\): روشن ✅ \| امروز ۱ از ۱ \| فعال ۱/);
 
 // auth
 assert.equal((await handleTgApi(new Request("https://w.example/api/tg/next", { method: "POST" }), env)).status, 401);

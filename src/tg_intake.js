@@ -7,13 +7,15 @@ import { extractLinkTokens } from "./dl_links.js";
 import { parseSongRequest } from "./song_links.js";
 import { songCaption } from "./message_style.js";
 import { removeStatus } from "./link_delivery.js";
+import { describeUpload } from "./upload_mode.js";
 import { logError } from "./error_log.js";
 
 const DEFAULT_GROUP = "g0HOrsP0541eac40b98b1ac48a542eac";
 const WORKFLOW = "tg-song.yml";
 export const MEMBER_GAP_MS = 30 * 60 * 1000;
 export const MEMBER_DAY = 3;
-export const GROUP_DAY = 20;
+export const GROUP_DAY = 20; // default; the owner changes it with "/حرفه‌ای سقف N"
+export const MAX_GROUP_DAY = 100;
 export const MAX_ACTIVE = 3;
 export const QUEUE_MS = 30 * 60 * 1000;
 export const RUN_MS = 20 * 60 * 1000;
@@ -121,6 +123,11 @@ export function parseTgRequest(text) {
 
 export function parseTgOwnerCommand(text) {
   const t = String(text || "").replace(/[\u200c-\u200f]/g, "").replace(/ي/g, "ی").replace(/ك/g, "ک").trim().toLowerCase();
+  const cap = /^\/(?:حرفه[ _]?ای|tg)\s+(?:سقف|cap)\s+([0-9۰-۹٠-٩]{1,3})$/.exec(t);
+  if (cap) {
+    const n = Number(fromFa(cap[1]));
+    return n >= 1 && n <= MAX_GROUP_DAY ? { action: "cap", n } : null;
+  }
   const m = /^\/(?:حرفه[ _]?ای|tg)(?:\s+(روشن|خاموش|وضعیت|on|off|status))?$/.exec(t);
   if (!m) return null;
   const arg = m[1] || "status";
@@ -245,24 +252,44 @@ export async function settleTgJobs(env, now = Date.now()) {
   return n;
 }
 
+export async function groupDayCap(env) {
+  const n = Number(await getState(env, "tg_daily_cap"));
+  return Number.isInteger(n) && n >= 1 && n <= MAX_GROUP_DAY ? n : GROUP_DAY;
+}
+
+// Numbers shown by "/حرفه‌ای وضعیت" and "/ابزارها".
+export async function tgStats(env, now = Date.now()) {
+  await ensureTgTables(env);
+  const count = async (sql, ...args) => Number((await env.DB.prepare(sql).bind(...args).first())?.c || 0);
+  return {
+    on: (await getState(env, "tg_enabled")) === "true",
+    today: await count("SELECT COUNT(*) AS c FROM tg_jobs WHERE created_at >= ? AND is_owner = 0 AND " + COUNTED_SQL, dayStart(now)),
+    cap: await groupDayCap(env),
+    active: await count("SELECT COUNT(*) AS c FROM tg_jobs WHERE " + ACTIVE_SQL),
+    cached: await count("SELECT COUNT(*) AS c FROM song_cache WHERE key >= 'tg:' AND key < 'tg;'"),
+    pause: await pausedUntil(env),
+  };
+}
+
 export async function runTgOwnerCommand(env, cmd, now = Date.now()) {
   await ensureTgTables(env);
-  if (cmd.action !== "status") {
+  await ensureSongTables(env);
+  if (cmd.action === "cap") await setState(env, "tg_daily_cap", String(cmd.n));
+  if (cmd.action === "on" || cmd.action === "off") {
     await setState(env, "tg_enabled", cmd.action === "on" ? "true" : "false");
     if (cmd.action === "on") await setState(env, "tg_pause_until", "0");
   }
-  const on = (await getState(env, "tg_enabled")) === "true";
-  const count = async (sql, ...args) => Number((await env.DB.prepare(sql).bind(...args).first())?.c || 0);
-  const today = await count("SELECT COUNT(*) AS c FROM tg_jobs WHERE created_at >= ? AND is_owner = 0 AND " + COUNTED_SQL, dayStart(now));
-  const active = await count("SELECT COUNT(*) AS c FROM tg_jobs WHERE " + ACTIVE_SQL);
-  const pause = await pausedUntil(env);
+  const s = await tgStats(env, now);
   return [
-    "🎧 موزیک‌یاب حرفه‌ای (///): " + (on ? "✅ روشن" : "⛔ خاموش"),
+    "🎧 موزیک‌یاب حرفه‌ای (///): " + (s.on ? "✅ روشن" : "⛔ خاموش"),
     (await botStopped(env)) ? "⚠️ ربات خاموش است یا انتشار متوقف شده." : null,
-    pause > now ? "⏸ توقف خودکار برای حفظ اکانت: " + toFa(Math.ceil((pause - now) / 60000)) + " دقیقهٔ دیگر (با «/حرفه‌ای روشن» برداشته می‌شود)" : null,
-    "• امروز اعضا: " + toFa(today) + " از " + toFa(GROUP_DAY) + " | در جریان: " + toFa(active),
-    "• هر عضو: هر ۳۰ دقیقه ۱ درخواست، روزی " + toFa(MEMBER_DAY) + " تا (مالک معاف)",
-    "• دستورها: /حرفه‌ای روشن — /حرفه‌ای خاموش — /حرفه‌ای وضعیت",
+    s.pause > now ? "⏸ توقف خودکار برای حفظ اکانت: " + toFa(Math.ceil((s.pause - now) / 60000)) + " دقیقهٔ دیگر (با «/حرفه‌ای روشن» برداشته می‌شود)" : null,
+    "📊 امروز: " + toFa(s.today) + " از " + toFa(s.cap) + " درخواست",
+    "⏳ کارهای فعال: " + toFa(s.active),
+    "💾 آهنگ‌های ذخیره‌شده: " + toFa(s.cached),
+    await describeUpload(env, "song"),
+    "⏱ محدودیت: هر عضو هر ۳۰ دقیقه ۱ درخواست، روزی " + toFa(MEMBER_DAY) + " تا (مالک معاف)",
+    "دستورها: /حرفه‌ای روشن | /حرفه‌ای خاموش | /حرفه‌ای وضعیت | /حرفه‌ای سقف ۲۰",
   ].filter(Boolean).join("\n");
 }
 
@@ -304,6 +331,7 @@ async function processTgRequest(env, ev, file, req) {
 
   // One atomic insert: all limits are checked in the same statement (the owner skips the limits).
   const today = dayStart(now);
+  const groupCap = await groupDayCap(env);
   const inserted = await env.DB.prepare(
     "INSERT INTO tg_jobs (orig, mode, key, query, file_id, file_name, file_size, chat_id, reply_mid, sender, is_owner, created_at, queued_at) " +
     "SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM tg_jobs WHERE key = ? AND " + ACTIVE_SQL + ") AND (? = 1 OR (" +
@@ -312,7 +340,7 @@ async function processTgRequest(env, ev, file, req) {
     "AND (SELECT COUNT(*) FROM tg_jobs WHERE sender = ? AND created_at >= ? AND " + COUNTED_SQL + ") < ? " +
     "AND NOT EXISTS (SELECT 1 FROM tg_jobs WHERE sender = ? AND created_at > ? AND " + COUNTED_SQL + "))) RETURNING id")
     .bind(job.orig, job.orig, job.key, job.query, job.file?.id ?? null, job.file?.name ?? null, job.file?.size ?? 0, ev.chat, ev.mid, ev.sender, owner ? 1 : 0, now, now,
-      job.key, owner ? 1 : 0, MAX_ACTIVE, today, GROUP_DAY, ev.sender, today, MEMBER_DAY, ev.sender, now - MEMBER_GAP_MS).first();
+      job.key, owner ? 1 : 0, MAX_ACTIVE, today, groupCap, ev.sender, today, MEMBER_DAY, ev.sender, now - MEMBER_GAP_MS).first();
   if (!inserted) {
     const first = (sql, ...args) => env.DB.prepare(sql).bind(...args).first();
     if (await first("SELECT 1 AS x FROM tg_jobs WHERE key = ? AND " + ACTIVE_SQL, job.key)) return once("dup", note("⏳ همین درخواست در حال انجام است"));
@@ -321,7 +349,7 @@ async function processTgRequest(env, ev, file, req) {
     const recent = await first("SELECT MAX(created_at) AS last FROM tg_jobs WHERE sender = ? AND created_at > ? AND " + COUNTED_SQL, ev.sender, now - MEMBER_GAP_MS);
     if (recent?.last) return once("gap", note("⏳ کمی صبر کن", toFa(Math.max(1, Math.ceil((Number(recent.last) + MEMBER_GAP_MS - now) / 60000))) + " دقیقهٔ دیگر دوباره امتحان کن."));
     const total = await first("SELECT COUNT(*) AS c FROM tg_jobs WHERE created_at >= ? AND is_owner = 0 AND " + COUNTED_SQL, today);
-    if (Number(total?.c) >= GROUP_DAY) return once("cap", note("⏳ سقف امروز گروه پر شده", "فردا دوباره امتحان کن."));
+    if (Number(total?.c) >= groupCap) return once("cap", note("⏳ سقف امروز گروه پر شده", "فردا دوباره امتحان کن."));
     return once("busy", note("⏳ صف شلوغ است", "چند دقیقهٔ دیگر دوباره امتحان کن."));
   }
   const row = { id: inserted.id, chat_id: ev.chat, reply_mid: ev.mid, status_mid: null };
