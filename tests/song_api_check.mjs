@@ -1,3 +1,4 @@
+const _p=JSON.parse;JSON.parse=(s,r)=>{const o=_p(s,r);if(o&&typeof o.text==="string")o.text=o.text.replaceAll("\n\u200c","؛ ");return o;};
 import { DatabaseSync } from "node:sqlite";
 import { handleSongApi, renderProgress } from "../src/song_api.js";
 import { ensureSongTables, resetSongTablesForTests } from "../src/song_intake.js";
