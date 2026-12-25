@@ -3,6 +3,8 @@ import { logError } from "./error_log.js";
 
 export const DELIVERED_TEXT = "✅ ارسال شد.";
 export const LINK_URL_RE = /^https:\/\/mega\.(?:nz|io)\/file\/[A-Za-z0-9_-]{6,16}#[A-Za-z0-9_-]{20,80}$/;
+import { linkLabel } from "./message_style.js";
+
 export const DL_REMOTE_RE = /^\/Rubika-Agent\/tmp-links\/dl[0-9]{1,9}-[0-9a-f]{8}\.(?:mp4|jpg|jpeg|png|webp)$/;
 export const SONG_REMOTE_RE = /^\/Rubika-Agent\/tmp-links\/sg[0-9]{1,9}-[0-9a-f]{8}\.(?:mp3|m4a|aac|ogg|opus|wav|flac)$/;
 export const LINK_REASONS = ["over_limit", "bridge_limit", "upload_failed", "link_mode"];
@@ -33,7 +35,7 @@ export const linkText = (kind, reason, url, caption = "") => {
   return [
     ...lines.filter((l) => l !== shazam && l !== foot), "",
     head, kind === "song" ? "⬇️ دانلود آهنگ:" : "⬇️ دانلود ویدیو:", url + TAIL,
-    ...(shazam ? ["", "🔎 شزم:", shazam.slice(3)] : []),
+    ...(shazam ? ["", linkLabel(shazam.slice(3)), shazam.slice(3)] : []),
     ...(foot ? [foot] : []),
   ].join("\n");
 };

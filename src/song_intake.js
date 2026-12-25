@@ -3,7 +3,7 @@ import { ensureDlTables, sendVideoAlongsideSong, takePendingAnswer, savePending,
 import { parseQualityAnswer, parseYesNo } from "./dl_links.js";
 import { expirePendingQuestions } from "./dl_cron.js";
 import { rubikaRoute } from "./rubika_base.js";
-import { withStyle } from "./message_style.js";
+import { withStyle, songCaption } from "./message_style.js";
 import { logRubikaFailure } from "./error_log.js";
 import { describeUpload } from "./upload_mode.js";
 
@@ -21,7 +21,7 @@ const dayStart = (now) => Date.parse(new Date(now).toISOString().slice(0, 10) + 
 
 export const UNCERTAIN_TEXT = "⚠️ نتیجهٔ ارسال نامعلوم است؛ اگر آهنگ نیامد، چند دقیقه بعد دوباره بفرست.";
 export const FAIL_TEXT = "❌ انجام نشد؛ کمی بعد دوباره امتحان کن.";
-const QUALITY_TEXT = "🎞 کیفیت ویدیو را بنویس (فقط عدد): ۳۶۰ یا ۴۸۰ یا ۷۲۰\nروی همین پیام ریپلای کن.\n⏱ تا ۳ دقیقه فرصت داری.";
+const QUALITY_TEXT = "🎞 کیفیت ویدیو؟\n۳۶۰ ┃ ۴۸۰ ┃ ۷۲۰\nروی همین پیام فقط عدد را ریپلای کن\n⏱ ۳ دقیقه فرصت داری";
 
 export const toFa = (n) => String(n).replace(/\d/g, (d) => DIGITS[d]);
 
@@ -290,7 +290,7 @@ async function processSongRequest(env, ev, file, req, opts = {}) {
 
     const c = await env.DB.prepare("SELECT file_id, caption FROM song_cache WHERE key=?").bind(job.key).first();
     if (c) {
-      const r = await rb(env, "sendFile", { chat_id: chat, file_id: c.file_id, ...(c.caption ? { text: c.caption } : {}), reply_to_message_id: ev.mid });
+      const r = await rb(env, "sendFile", { chat_id: chat, file_id: c.file_id, ...(c.caption ? { text: songCaption(c.caption) } : {}), reply_to_message_id: ev.mid });
       if (r.ok) { if (opts.statusMid) await rb(env, "deleteMessage", { chat_id: chat, message_id: String(opts.statusMid) }); await alsoVideo(); return; }
       await env.DB.prepare("DELETE FROM song_cache WHERE key=?").bind(job.key).run(); // stale file_id
     }

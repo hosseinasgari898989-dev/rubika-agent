@@ -22,7 +22,7 @@ export function styleText(text) {
       add(line.slice(0, at), ["Bold", "Quote"]);
       return add("\u200c" + line.slice(at + 2), []);
     }
-    if (line.startsWith("روی همین پیام")) return add(line, ["Bold", "Quote"]);
+    if (line.startsWith("روی همین پیام") || line.startsWith("⚠️ نسخهٔ کامل")) return add(line, ["Bold", "Quote"]);
     add(line, BOLD_START.test(line) ? ["Bold"] : []);
   });
   return { text: lines.join("\n"), parts };
@@ -32,4 +32,17 @@ export function withStyle(method, payload) {
   if (!METHODS.has(method) || typeof payload?.text !== "string" || payload.metadata) return payload;
   const { text, parts } = styleText(payload.text);
   return parts.length ? { ...payload, text, metadata: { meta_data_parts: parts } } : payload;
+}
+
+// Only a real Shazam link is called Shazam (the finder can also return a Deezer link).
+export const linkLabel = (url) => (/^https:\/\/(?:www\.)?shazam\.com\//i.test(url) ? "🔎 شزم:" : "🔎 لینک آهنگ:");
+
+// Stored captions keep "🔗 url"; when shown, the link moves below the text under a bold heading.
+export function songCaption(caption) {
+  const lines = String(caption).split("\n");
+  const link = lines.find((l) => l.startsWith("🔗 "));
+  if (!link) return String(caption);
+  const foot = lines.find((l) => l.startsWith("♡"));
+  const url = link.slice(3);
+  return [...lines.filter((l) => l !== link && l !== foot), "", linkLabel(url), url, ...(foot ? [foot] : [])].join("\n");
 }

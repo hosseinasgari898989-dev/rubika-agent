@@ -145,7 +145,8 @@ class RunTests(unittest.TestCase):
         self.assertTrue(re.fullmatch(r"song:[a-z0-9]{6,40}", done["song_key"]))
         self.assertEqual(done["caption"], sd.build_caption(h.default_result()))
         send = [c for c in h.rubika_calls if c[0] == "sendFile"]
-        self.assertEqual(send, [("sendFile", {"chat_id": "g1", "file_id": "FILE_ID_1", "text": done["caption"], "reply_to_message_id": "55"})])
+        text, parts = sd.display_caption(done["caption"])
+        self.assertEqual(send, [("sendFile", {"chat_id": "g1", "file_id": "FILE_ID_1", "text": text, "metadata": {"meta_data_parts": parts}, "reply_to_message_id": "55"})])
         self.assertEqual(h.uploads[0][1], b"ID3AUDIO")
         self.assertTrue(h.uploads[0][2].endswith(".mp3"))
         self.assertIn("song_job 7 done", h.out)

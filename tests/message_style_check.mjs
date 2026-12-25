@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { withStyle, BREAK } from "../src/message_style.js";
+import { withStyle, BREAK, songCaption } from "../src/message_style.js";
 import { linkText } from "../src/link_delivery.js";
 
 const e = withStyle("sendMessage", { text: "❌ دانلود انجام نشد؛ کمی بعد دوباره امتحان کن." });
@@ -22,4 +22,10 @@ assert.ok(song.indexOf("shazam.com") < song.indexOf("♡ foot"));
 assert.ok(!song.includes("🔗"));
 assert.ok(linkText("dl", "over_limit", url).includes("📥 دانلودر"));
 assert.ok(linkText("song", "upload_failed", url).includes(url));
+const old = "H\n🎵 T\n🔗 https://www.deezer.com/track/2\n♡ foot";
+assert.equal(songCaption(old), "H\n🎵 T\n\n🔎 لینک آهنگ:\nhttps://www.deezer.com/track/2\n♡ foot");
+assert.ok(songCaption(caption).includes("🔎 شزم:"));
+assert.equal(songCaption("no link"), "no link");
+const w = withStyle("sendFile", { text: "H\n⚠️ نسخهٔ کامل پیدا نشد؛ این فقط پیش‌نمایش ۳۰ ثانیه‌ای است." });
+assert.deepEqual(w.metadata.meta_data_parts.map((p) => p.type), ["Bold", "Quote"]);
 console.log("message_style: all checks passed");

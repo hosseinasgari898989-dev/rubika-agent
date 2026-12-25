@@ -27,7 +27,8 @@ def _clean(value, limit):
     return re.sub(r"\s+", " ", text).strip()[:limit]
 
 
-NAME_NOTE = "ℹ️ فایل آهنگ پیدا نشد؛ فقط نام آهنگ شناسایی شد."
+NAME_TITLE = "ℹ️ فایل آهنگ پیدا نشد"
+NAME_NOTE = NAME_TITLE + "\nفقط نام آهنگ شناسایی شد."
 
 
 def _name_only_caption(name):
@@ -35,11 +36,40 @@ def _name_only_caption(name):
     return chr(10).join(lines)[:1000]
 
 
+def display_caption(caption):
+    """Same layout and Bold/Quote parts as songCaption + styleText in src/message_style.js (UTF-16 offsets)."""
+    lines = caption.split("\n")
+    link = next((line for line in lines if line.startswith("🔗 ")), None)
+    if link:
+        foot = next((line for line in lines if line.startswith("♡")), None)
+        url = link[2:]
+        label = "🔎 شزم:" if re.match(r"https://(?:www\.)?shazam\.com/", url, re.I) else "🔎 لینک آهنگ:"
+        lines = [line for line in lines if line not in (link, foot)] + ["", label, url] + ([foot] if foot else [])
+    return "\n".join(lines), _style_parts(lines)
+
+
+def _style_parts(lines):
+    parts, offset = [], 0
+    for line in lines:
+        size = len(line.encode("utf-16-le")) // 2
+        if line == WARNING or line == NAME_TITLE:
+            kinds = ("Bold", "Quote")
+        elif line.startswith("🔎"):
+            kinds = ("Bold",)
+        else:
+            kinds = ()
+        parts += [{"type": kind, "from_index": offset, "length": size} for kind in kinds]
+        offset += size + 1
+    return parts
+
+
 def _send_name(env, item, name):
     try:
+        text = _name_only_caption(name)
         _rubika(env["RUBIKA_TOKEN"], "sendMessage", {
             "chat_id": item.get("chat_id"),
-            "text": _name_only_caption(name),
+            "text": text,
+            "metadata": {"meta_data_parts": _style_parts(text.split("\n"))},
             "reply_to_message_id": item.get("reply_mid"),
         })
     except Exception:
@@ -251,11 +281,13 @@ def process(env, item):
         sending = _mark(env, {"id": job_id, "status": "sending"})
         if not (isinstance(sending, dict) and sending.get("updated")):
             return "job_no_longer_running"
+        text, parts = display_caption(caption)  # the raw caption is what gets stored and cached
         try:
             _rubika(env["RUBIKA_TOKEN"], "sendFile", {
                 "chat_id": item.get("chat_id"),
                 "file_id": file_id,
-                "text": caption,
+                "text": text,
+                **({"metadata": {"meta_data_parts": parts}} if parts else {}),
                 "reply_to_message_id": item.get("reply_mid"),
             })
         except RuntimeError as exc:  # explicit Rubika rejection: nothing was posted, a link is safe

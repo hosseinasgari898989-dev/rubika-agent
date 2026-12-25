@@ -580,6 +580,17 @@ ok(jobs()[0].status === "failed" && jobs()[0].error === "runner_failed" && jobs(
 ok(rows("SELECT last_at FROM song_members WHERE user_guid='u1'")[0].last_at === 0, "abort refunds the member");
 ok(rbc("editMessageText").length === 1 && rbc("editMessageText")[0].body.text.includes("❌"), "abort tells the member");
 
+// ---- an old cached caption is shown in the new layout
+setup();
+resetDlTablesFlagForTests();
+await ensureSongTables(env);
+h.db.prepare("INSERT INTO song_cache VALUES(?,?,?,?)").run(parseSongRequest("// " + IG1).key, "OLD_FILE", "H\n🎵 T\n🔗 https://www.shazam.com/track/1\n♡ f", Date.now());
+await send(ev({ text: "// " + IG1, sender: "u1" }));
+{
+  const sent = rbc("sendFile")[0].body;
+  ok(!sent.text.includes("🔗") && sent.text.includes("🔎 شزم:") && sent.metadata.meta_data_parts.length === 1, "old cached caption uses the new layout");
+}
+
 globalThis.fetch = realFetch;
 if (bad) { console.log(`${bad} of ${n} checks failed`); process.exit(1); }
 console.log(`all checks passed (${n})`);
