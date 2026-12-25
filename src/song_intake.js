@@ -230,7 +230,7 @@ AND NOT EXISTS (SELECT 1 FROM song_jobs WHERE key=? AND status IN ${ACTIVE})
 AND (SELECT COUNT(*) FROM song_jobs WHERE created_at >= ? AND COALESCE(error,'') != 'dispatch_failed') < ?
 RETURNING id`;
 
-async function processSongRequest(env, ev, file, req, opts = {}) {
+export async function processSongRequest(env, ev, file, req, opts = {}) {
   const now = Date.now();
   const chat = ev.chat;
   const send = (text, extra) => (opts.statusMid

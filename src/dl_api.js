@@ -8,6 +8,7 @@ import { logError, logRubikaFailure } from "./error_log.js";
 import { recordUpload, uploadModes } from "./upload_mode.js";
 import { deliverLink, removeStatus, linkText, LINK_REASONS, LINK_URL_RE, DL_REMOTE_RE } from "./link_delivery.js";
 import { ensureSongTables } from "./song_intake.js";
+import { ensureTgTables } from "./tg_intake.js";
 
 const WINDOW_MS = 30 * 60 * 1000;
 const KEY_RE = /^(?:ig|tt):[A-Za-z0-9_-]{5,30}$/;
@@ -159,7 +160,8 @@ export async function handleDlApi(request, env) {
     const link = await env.DB.prepare("UPDATE dl_links SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL RETURNING job_id, kind").bind(now, id).first();
     if (link) {
       if (link.kind === "song") await ensureSongTables(env);
-      const table = link.kind === "song" ? "song_jobs" : "dl_jobs";
+      if (link.kind === "tg") await ensureTgTables(env);
+      const table = link.kind === "song" ? "song_jobs" : link.kind === "tg" ? "tg_jobs" : "dl_jobs";
       const job = await env.DB.prepare("SELECT chat_id, status_mid, reply_mid FROM " + table + " WHERE id = ?").bind(link.job_id).first();
       // several pictures share one message: announce the expiry once, with the last link
       const left = await env.DB.prepare("SELECT COUNT(*) AS c FROM dl_links WHERE deleted_at IS NULL AND job_id = ? AND kind = ?").bind(link.job_id, link.kind).first();

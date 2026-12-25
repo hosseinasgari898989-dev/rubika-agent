@@ -7,6 +7,7 @@ import { handleArtGroup, memberByGuid, membersText } from "./art_group.js";
 import { sendIdCard, sendIdList } from "./art_ids.js";
 import { handleDlGroup, parseDlOwnerCommand, runDlOwnerCommand } from "./dl_intake.js";
 import { handleSongGroup, parseSongOwnerCommand, runSongOwnerCommand } from "./song_intake.js";
+import { handleTgGroup, parseTgOwnerCommand, runTgOwnerCommand } from "./tg_intake.js";
 import { rubikaRoute } from "./rubika_base.js";
 import { MAX_QUOTA, clampQuota, durationLabel, extractFile, isImageFile, memberLabel, parseOwnerCommand } from "./art_logic.js";
 
@@ -109,6 +110,7 @@ const OWNER_HELP = [
   "/پیگیری @یوزر [N] — آخرین N ارسال آن عضو",
   "/دانلود روشن | خاموش | وضعیت — دانلودر گروه (اینستاگرام/تیک‌تاک/یوتیوب)",
   "/ابزارها — وضعیت ارسال دانلودر و آهنگ (آپلود مستقیم یا فقط لینک)",
+  "/حرفه‌ای روشن | خاموش | وضعیت — موزیک‌یاب حرفه‌ای (///)",
 ].join("\n");
 
 async function firstSeen(env, key) {
@@ -345,7 +347,7 @@ export async function handleArtBody(env, ctx, body) {
   if (env.RUBIKA_ART_INTAKE === "off" || !env.DB || !env.RUBIKA_TOKEN) return false;
   const ev = normalize(body);
   if (!ev || ev.botAuthored) return false;
-  if (!isPrivateChat(ev)) return (await handleSongGroup(env, ctx, ev, extractFile(body))) || (await handleDlGroup(env, ctx, ev)) || handleArtGroup(env, ctx, ev);
+  if (!isPrivateChat(ev)) return (await handleTgGroup(env, ctx, ev, extractFile(body))) || (await handleSongGroup(env, ctx, ev, extractFile(body))) || (await handleDlGroup(env, ctx, ev)) || handleArtGroup(env, ctx, ev);
   const file = ev.kind === "text" ? extractFile(body) : null;
   await ensureTables(env);
   await ensureBotCommands(env);
@@ -360,6 +362,11 @@ export async function handleArtBody(env, ctx, body) {
     const songCmd = ev.kind === "text" ? parseSongOwnerCommand(ev.text) : null;
     if (songCmd) {
       if (await firstSeen(env, "songcmd|" + ev.chat + "|" + ev.mid)) ctx.waitUntil(runSongOwnerCommand(env, songCmd).then((out) => say(env, ev.chat, out)).catch(() => {}));
+      return true;
+    }
+    const tgCmd = ev.kind === "text" ? parseTgOwnerCommand(ev.text) : null;
+    if (tgCmd) {
+      if (await firstSeen(env, "tgcmd|" + ev.chat + "|" + ev.mid)) ctx.waitUntil(runTgOwnerCommand(env, tgCmd).then((out) => say(env, ev.chat, out)).catch(() => {}));
       return true;
     }
     const isArt = (ev.kind === "click" && /^art_/.test(ev.button || "")) || (ev.kind === "text" && parseOwnerCommand(ev.text));
