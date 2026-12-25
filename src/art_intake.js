@@ -7,6 +7,7 @@ import { handleArtGroup, memberByGuid, membersText } from "./art_group.js";
 import { sendIdCard, sendIdList } from "./art_ids.js";
 import { handleDlGroup, parseDlOwnerCommand, runDlOwnerCommand } from "./dl_intake.js";
 import { handleSongGroup, parseSongOwnerCommand, runSongOwnerCommand } from "./song_intake.js";
+import { handleToolsGroup, parseToolsTestCommand, runToolsCommand } from "./tools_test.js";
 import { handleTgGroup, parseTgOwnerCommand, runTgOwnerCommand } from "./tg_intake.js";
 import { rubikaRoute } from "./rubika_base.js";
 import { MAX_QUOTA, clampQuota, durationLabel, extractFile, isImageFile, memberLabel, parseOwnerCommand } from "./art_logic.js";
@@ -348,13 +349,17 @@ export async function handleArtBody(env, ctx, body) {
   if (env.RUBIKA_ART_INTAKE === "off" || !env.DB || !env.RUBIKA_TOKEN) return false;
   const ev = normalize(body);
   if (!ev || ev.botAuthored) return false;
-  if (!isPrivateChat(ev)) return (await handleTgGroup(env, ctx, ev, extractFile(body))) || (await handleSongGroup(env, ctx, ev, extractFile(body))) || (await handleDlGroup(env, ctx, ev)) || handleArtGroup(env, ctx, ev);
+  if (!isPrivateChat(ev)) return (await handleToolsGroup(env, ctx, ev)) || (await handleTgGroup(env, ctx, ev, extractFile(body))) || (await handleSongGroup(env, ctx, ev, extractFile(body))) || (await handleDlGroup(env, ctx, ev)) || handleArtGroup(env, ctx, ev);
   const file = ev.kind === "text" ? extractFile(body) : null;
   await ensureTables(env);
   await ensureBotCommands(env);
   const ownerChat = await getOwnerChat(env);
   const role = await roleOf(env, ev.chat, ownerChat);
   if (role.isOwner) {
+    if (ev.kind === "text" && parseToolsTestCommand(ev.text)) {
+      ctx.waitUntil(runToolsCommand(env, ev));
+      return true;
+    }
     const dlCmd = ev.kind === "text" ? parseDlOwnerCommand(ev.text) : null;
     if (dlCmd) {
       if (await firstSeen(env, "dlcmd|" + ev.chat + "|" + ev.mid)) ctx.waitUntil(runDlOwnerCommand(env, dlCmd).then((out) => say(env, ev.chat, out)).catch(() => {}));

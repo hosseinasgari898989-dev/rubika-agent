@@ -58,6 +58,16 @@ export async function recordUpload(env, feature, route, ok, now = Date.now()) {
   } catch { /* mode tracking must never break a delivery */ }
 }
 
+// The owner's live upload test ("/تست ابزارها") decides the mode at once, without waiting for the retry timer.
+export async function forceUpload(env, feature, route, ok, now = Date.now()) {
+  if (!ROUTES.includes(route)) return;
+  const before = (await load(env, feature))[route];
+  // A failed test switches to link-only immediately; a good one returns to direct upload.
+  const after = ok ? { ...fresh(), ok: 1 } : nextState({ ...before, fails: Math.max(before.fails, FAILS_TO_LINK - 1) }, false, now);
+  await env.DB.prepare("INSERT INTO panel_state(key,value,updated_at) VALUES(?,?,datetime('now')) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at")
+    .bind(keyOf(feature, route), JSON.stringify(after)).run();
+}
+
 // One status line for /ابزارها and the status commands.
 export async function describeUpload(env, feature, now = Date.now()) {
   let states;
