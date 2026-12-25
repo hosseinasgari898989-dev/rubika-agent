@@ -174,6 +174,16 @@ fresh(); sql.exec("INSERT INTO panel_state(key,value) VALUES('bot_off','true')")
 await say("/"); await say("//"); await say("///");
 assert.equal(calls.length, 0);
 
+// one-time purge of voice/video answers cached before the download fix; other keys stay, and it runs only once
+fresh(); await intake.ensureTgTables(env); await say("/// x"); // creates song_cache
+sql.exec("DELETE FROM panel_state WHERE key='tg_file_cache_purged_v1'");
+const cache = (key) => sql.prepare("INSERT OR REPLACE INTO song_cache(key,file_id,caption,created_at) VALUES(?,?,?,?)").run(key, "F", "c", Date.now());
+for (const key of ["tg:f:abc", "tg:t:a - b", "tg:tt:1", "f:abc"]) cache(key);
+await settleTgJobs(env);
+assert.deepEqual(sql.prepare("SELECT key FROM song_cache ORDER BY key").all().map((r) => r.key), ["f:abc", "tg:t:a - b", "tg:tt:1"]);
+cache("tg:f:new"); await settleTgJobs(env);
+assert.equal(sql.prepare("SELECT COUNT(*) AS c FROM song_cache WHERE key='tg:f:new'").get().c, 1);
+
 // auth
 assert.equal((await handleTgApi(new Request("https://w.example/api/tg/next", { method: "POST" }), env)).status, 401);
 console.log("all checks passed");

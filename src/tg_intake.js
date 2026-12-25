@@ -213,10 +213,20 @@ export async function dispatchTgWorkflow(env) {
   } catch { return false; }
 }
 
+// One-time: until 2026-12-26 a voice/video reply could cache the member's own file under "tg:f:<file_id>".
+export const PURGE_FLAG = "tg_file_cache_purged_v1";
+async function purgeFileCache(env) {
+  if (await getState(env, PURGE_FLAG)) return;
+  await ensureSongTables(env);
+  await env.DB.prepare("DELETE FROM song_cache WHERE key >= 'tg:f:' AND key < 'tg:f;'").run(); // range on the primary key
+  await setState(env, PURGE_FLAG, "1");
+}
+
 // Every job reaches a terminal state. Called on each request, by the runner API and by the Worker cron.
 export async function settleTgJobs(env, now = Date.now()) {
   if (!env?.DB) return 0;
   await ensureTgTables(env);
+  await purgeFileCache(env);
   const back = "RETURNING id, chat_id, status_mid, reply_mid";
   const run = async (sql, args, content) => {
     const rows = (await env.DB.prepare(sql + " " + back).bind(...args).all()).results || [];

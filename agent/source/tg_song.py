@@ -6,6 +6,7 @@ Logs carry job ids and status codes only (the repository is public).
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -226,6 +227,31 @@ def input_clip(env, item, folder):
     return clip
 
 
+def has_real_video(path):
+    """True unless ffprobe proves there is no video stream apart from attached cover art."""
+    try:
+        out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type:stream_disposition=attached_pic",
+                              "-of", "json", str(path)], capture_output=True, text=True, timeout=60).stdout
+        streams = json.loads(out)["streams"]
+        return any(s.get("codec_type") == "video" and not (s.get("disposition") or {}).get("attached_pic") for s in streams)
+    except Exception:
+        return True
+
+
+def _digest(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def fetch_answer(web, baseline, folder):
+    """The bot's audio, saved into a new empty folder so the member's input can never be taken as the answer."""
+    given = [p for p in Path(folder).iterdir() if p.is_file()]  # input.* and clip.mp3 in file mode
+    target = Path(tempfile.mkdtemp(prefix="answer_", dir=folder))
+    path = tg.download(web, new_expr(baseline), target)
+    if has_real_video(path) or _digest(path) in {_digest(p) for p in given}:
+        raise TgError("BAD_FILE")
+    return path
+
+
 def describe(info, title):
     """Title and artist from the file tags, else from the chosen button ("Title — Artist")."""
     name, _, artist = str(title or "").partition("—")
@@ -343,7 +369,7 @@ def process(env, web, peer, item, folder):
         wait_answer(web, baseline, "link")
     else:
         raise TgError("INTERNAL")
-    path = tg.download(web, new_expr(baseline), folder)
+    path = fetch_answer(web, baseline, folder)
     info = tg.inspect_audio(path)
     _progress(env, item, "upload")
     return deliver(env, item, path, info, folder)
