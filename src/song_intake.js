@@ -6,6 +6,7 @@ import { rubikaRoute } from "./rubika_base.js";
 import { withStyle, songCaption } from "./message_style.js";
 import { logRubikaFailure } from "./error_log.js";
 import { describeUpload } from "./upload_mode.js";
+import { tgStats } from "./tg_intake.js";
 
 const DEFAULT_GROUP = "g0HOrsP0541eac40b98b1ac48a542eac";
 const MAX_FILE = 50 * 1024 * 1024;
@@ -154,14 +155,16 @@ export async function runSongOwnerCommand(env, cmd) {
   if (cmd && cmd.action === "tools") {
     const dl = (await getState(env, "dl_enabled")) === "true";
     const paused = truthy(await getState(env, "bot_off")) || truthy(await getState(env, "publishing_paused"));
+    const tg = await tgStats(env, now);
     return [
       "🧰 ابزارهای گروه",
       "🎵 تشخیص آهنگ: " + (on ? "روشن ✅" : "خاموش ⛔") + " | امروز " + toFa(today) + " از " + toFa(await effectiveCap(env)) + " | فعال " + toFa(active),
-      await describeUpload(env, "song"),
+      "🎧 موزیک‌یاب حرفه‌ای (///): " + (tg.on ? "روشن ✅" : "خاموش ⛔") + " | امروز " + toFa(tg.today) + " از " + toFa(tg.cap) + " | فعال " + toFa(tg.active) + (tg.pause > now ? " | ⏸ استراحت" : ""),
+      await describeUpload(env, "song") + " (آهنگ و ///)",
       "📥 دانلودر: " + (dl ? "روشن ✅" : "خاموش ⛔"),
       await describeUpload(env, "dl"),
       paused ? "⚠️ ربات خاموش است یا انتشار متوقف شده." : "✅ ربات فعال است.",
-      "دستورها: /آهنگ روشن|خاموش|سقف N — /دانلود روشن|خاموش — /ابزارها",
+      "دستورها: /آهنگ روشن|خاموش|سقف N — /حرفه‌ای روشن|خاموش|سقف N — /دانلود روشن|خاموش — /ابزارها — /تست ابزارها",
     ].join("\n");
   }
   return [

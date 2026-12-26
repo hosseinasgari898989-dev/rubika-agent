@@ -1,0 +1,57 @@
+name: Tools upload test
+
+# Started by the Worker for the owner command "/تست ابزارها". Sends two small test files to the owner's private chat.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rubika-agent-tools-test
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      AGENT_API_BASE_URL: https://rubika-agent.h98609294.workers.dev
+      AGENT_API_TOKEN: ${{ secrets.AGENT_API_TOKEN }}
+      RUBIKA_TOKEN: ${{ secrets.RUBIKA_TOKEN }}
+      PHONE_RELAY_SECRET: ${{ secrets.PHONE_RELAY_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install ffmpeg
+        timeout-minutes: 10
+        run: |
+          set -o pipefail
+          if ! { command -v ffmpeg >/dev/null && command -v ffprobe >/dev/null; }; then
+            # The runner's package index can be stale (404 on install) and one third-party repo can answer 403 on update: a failed update must not stop the retry.
+            sudo apt-get -o Acquire::Retries=3 install --no-install-recommends -y ffmpeg || {
+              sudo apt-get -o Acquire::Retries=3 update || true
+              sudo apt-get -o Acquire::Retries=3 install --no-install-recommends -y ffmpeg
+            }
+          fi
+          { command -v ffmpeg >/dev/null && command -v ffprobe >/dev/null; } || { echo ffmpeg_missing; exit 1; }
+          ffmpeg -version | head -n 1
+          ffprobe -version | head -n 1
+      - name: Install dependencies
+        run: python -m pip install --disable-pip-version-check -c requirements-lock.txt requests
+      - name: Test the uploads
+        run: python -m agent.source.tools_test
+      - name: Close the waiting test
+        if: failure()
+        continue-on-error: true
+        run: |
+          curl -fsS --max-time 20 -X POST -H "Authorization: Bearer $AGENT_API_TOKEN" -H "content-type: application/json" -d '{}' "$AGENT_API_BASE_URL/api/tools/abort"
+      - name: Record failure in the error log
+        if: failure()
+        continue-on-error: true
+        run: python3 -m agent.common.error_log workflow_failed

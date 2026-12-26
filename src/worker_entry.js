@@ -8,6 +8,7 @@ import { handleBackupApi } from "./backup_api.js";
 import { handleSongApi } from "./song_api.js";
 import { handleTgApi } from "./tg_api.js";
 import { settleTgJobs } from "./tg_intake.js";
+import { handleToolsApi, settleToolsTest } from "./tools_test.js";
 import { runD1Guard } from "./d1_guard.js";
 import { expirePendingQuestions, runDlLinkCleanupDispatch } from "./dl_cron.js";
 import { settleStuckSending } from "./dl_intake.js";
@@ -39,6 +40,10 @@ export default {
       if (pathname.startsWith("/api/tg/")) {
         const tgResponse = await handleTgApi(request, env);
         if (tgResponse) return tgResponse;
+      }
+      if (pathname.startsWith("/api/tools/")) {
+        const toolsResponse = await handleToolsApi(request, env);
+        if (toolsResponse) return toolsResponse;
       }
       if (pathname.startsWith("/api/art/")) {
         const apiResponse = await handleArtApi(request, env);
@@ -75,6 +80,8 @@ export default {
       if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(stuckSending); else await stuckSending;
       const tgJobs = settleTgJobs(env).catch(failed("tg_jobs"));
       if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(tgJobs); else await tgJobs;
+      const toolsTest = settleToolsTest(env).catch(failed("tools_test"));
+      if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(toolsTest); else await toolsTest;
       const cleanup = runDlLinkCleanupDispatch(env).catch(failed("link_cleanup"));
       if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(cleanup); else await cleanup;
       const caches = cleanupCaches(env).catch(failed("caches"));

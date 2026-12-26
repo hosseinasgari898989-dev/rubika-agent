@@ -3,6 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import * as intake from "../src/tg_intake.js";
 import { handleTgApi } from "../src/tg_api.js";
 import { handleDlApi } from "../src/dl_api.js";
+import { runSongOwnerCommand } from "../src/song_intake.js";
 
 const { handleTgGroup, parseTgRequest, parseTgOwnerCommand, runTgOwnerCommand, settleTgJobs, styled } = intake;
 const GROUP = "g0HOrsP0541eac40b98b1ac48a542eac";
@@ -137,6 +138,19 @@ assert.equal(jobs().length, 1); assert.equal(sent("sendFile").length, 1); assert
 calls = []; sendFail = "sendFile"; await say("/// " + link, { sender: "u3" });
 assert.equal(sent("sendFile").length, 1); assert.equal(jobs().length, 1); assert.match(texts(), /نامعلوم/);
 
+// the runner is told to keep polling only while a list can still be answered; a choice goes before a new search
+fresh(); await say("/// x"); a = (await api("next")).item;
+await api("mark", { id: a.id, status: "list", choices: ["A — b"], tg_mid: 3 });
+let next = await api("next"); assert.deepEqual([next.item, next.choosing], [null, true]);
+sql.exec("UPDATE tg_jobs SET ask_at = ask_at - 200000");
+assert.equal((await api("next")).choosing, false);
+fresh(); await say("/// x"); a = (await api("next")).item;
+await api("mark", { id: a.id, status: "list", choices: ["A — b"], tg_mid: 3 });
+await say("/// y", { sender: "u2" }); await say("1", { replyTo: jobs()[0].status_mid });
+next = (await api("next")).item;
+assert.deepEqual([next.id, next.mode, next.tg_mid, next.pages, next.wait], [a.id, "pick", 3, 1, 0]); assert.ok(next.search_wait > 0);
+await api("mark", { id: a.id, status: "failed", error: "wrong_song" }); assert.match(texts(), /با انتخابت یکی نبود/);
+
 // expiry of a list
 fresh(); await say("/// x"); a = (await api("next")).item;
 await api("mark", { id: a.id, status: "list", choices: ["A — b"], tg_mid: 3 });
@@ -173,6 +187,26 @@ assert.equal(done.status, 200);
 fresh(); sql.exec("INSERT INTO panel_state(key,value) VALUES('bot_off','true')");
 await say("/"); await say("//"); await say("///");
 assert.equal(calls.length, 0);
+
+// one-time purge of voice/video answers cached before the download fix; other keys stay, and it runs only once
+fresh(); await intake.ensureTgTables(env); await say("/// x"); // creates song_cache
+sql.exec("DELETE FROM panel_state WHERE key='tg_file_cache_purged_v1'");
+const cache = (key) => sql.prepare("INSERT OR REPLACE INTO song_cache(key,file_id,caption,created_at) VALUES(?,?,?,?)").run(key, "F", "c", Date.now());
+for (const key of ["tg:f:abc", "tg:t:a - b", "tg:tt:1", "f:abc"]) cache(key);
+await settleTgJobs(env);
+assert.deepEqual(sql.prepare("SELECT key FROM song_cache ORDER BY key").all().map((r) => r.key), ["f:abc", "tg:t:a - b", "tg:tt:1"]);
+cache("tg:f:new"); await settleTgJobs(env);
+assert.equal(sql.prepare("SELECT COUNT(*) AS c FROM song_cache WHERE key='tg:f:new'").get().c, 1);
+
+// status, group cap command, and /ابزارها show the same numbers
+fresh();
+assert.deepEqual(parseTgOwnerCommand("/حرفه‌ای سقف ۵"), { action: "cap", n: 5 });
+for (const wrong of ["/حرفه‌ای سقف 0", "/حرفه‌ای سقف 101", "/حرفه‌ای سقف"]) assert.equal(parseTgOwnerCommand(wrong), null);
+let status = await runTgOwnerCommand(env, { action: "cap", n: 1 });
+assert.match(status, /امروز: ۰ از ۱ درخواست/); assert.match(status, /• ارسال — بدون پل: آپلود ✅/);
+await say("/// a"); await say("/// b", { sender: "u2" }); assert.equal(jobs().length, 1); assert.match(texts(), /سقف امروز/);
+const tools = await runSongOwnerCommand(env, { action: "tools" });
+assert.match(tools, /\/\/\/\): روشن ✅ \| امروز ۱ از ۱ \| فعال ۱/);
 
 // auth
 assert.equal((await handleTgApi(new Request("https://w.example/api/tg/next", { method: "POST" }), env)).status, 401);
